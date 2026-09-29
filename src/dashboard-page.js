@@ -59,6 +59,9 @@ section{margin-bottom:32px}ul{list-style:none;margin:0;padding:0}
 button{font:inherit;font-weight:600;border:0;border-radius:20px;padding:9px 18px;cursor:pointer}
 .pause{background:#1B1F24;color:#fff}
 .resume{background:#3D8BD9;color:#fff}
+.trusted{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.trusted form{margin:0;flex:none}
+.untrust{background:transparent;color:#E0533D;border:1px solid #E0533D;padding:5px 12px;font-size:13px}
 footer{margin-top:24px;padding-top:16px;border-top:1px solid #D3D8DE;color:#5A6270;font-size:13px}`;
 
 function list(items, render, emptyText) {
@@ -66,8 +69,9 @@ function list(items, render, emptyText) {
 }
 
 // One button, as a tiny form. No scripts needed.
-function button(name, label, key) {
-  return `<form method="post" action="/plugins/assistance/${name}?key=${esc(key)}"><button class="${name}" type="submit">${label}</button></form>`;
+function button(name, label, key, item) {
+  const extra = item ? `&item=${encodeURIComponent(item)}` : "";
+  return `<form method="post" action="/plugins/assistance/${name}?key=${esc(key)}${esc(extra)}"><button class="${name}" type="submit">${label}</button></form>`;
 }
 
 // Builds the whole dashboard page from the gathered data.
@@ -89,7 +93,7 @@ export function renderDashboard(d, key) {
     "No decisions yet.");
 
   const trusted = list(d.trusted, (t) =>
-    `<li class="item">${esc(t.label)}<span>${t.since ? "Trusted since " + esc(new Date(t.since).toLocaleString()) : "Date unknown"}</span></li>`,
+    `<li class="item trusted"><div>${esc(t.label)}<span>${t.since ? "Trusted since " + esc(new Date(t.since).toLocaleString()) : "Date unknown"}</span></div>${button("untrust", "Remove", key, t.key)}</li>`,
     "Nothing trusted yet.");
 
   const alerts = list(d.alerts, (x) =>

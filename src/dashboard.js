@@ -4,6 +4,7 @@ import { keyMatches, dashboardKey } from "./dashboard-key.js";
 import { gatherDashboard } from "./dashboard-data.js";
 import { renderDashboard } from "./dashboard-page.js";
 import { raise } from "./alerts.js";
+import { loadTrusted, untrust } from "./approvals.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const BASE = "/plugins/assistance";
@@ -39,6 +40,13 @@ const BUTTONS = {
   resume() {
     if (fs.existsSync(PAUSE_FILE)) fs.unlinkSync(PAUSE_FILE);
     raise({ key: `resumed:${Date.now()}`, kind: "control", severity: "high", message: "was resumed from the dashboard" });
+  },
+  // Removes one trusted action, so Assistance asks you about it again next time.
+  untrust(url) {
+    const item = loadTrusted().find((t) => t.key === url.searchParams.get("item"));
+    if (!item) return;
+    untrust(item.key);
+    raise({ key: `untrusted:${Date.now()}`, kind: "control", severity: "high", message: "must ask first again for an action removed from trusted actions on the dashboard", details: item.label });
   },
 };
 
@@ -85,7 +93,7 @@ export async function handleDashboard(req, res) {
     return true;
   }
   try {
-    button();
+    button(url);
   } catch (err) {
     console.error(`[assistance] the ${name} button failed:`, err?.message);
     text(res, 500, `The ${name} button didn't work. Check the Gateway log.`);
