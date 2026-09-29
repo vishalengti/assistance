@@ -1,9 +1,11 @@
+import { handleDashboard } from "./src/dashboard.js";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { applyConfig } from "./src/settings.js";
 import { recordAction, shrinkParams } from "./src/logger.js";
 import { watchAction, watchAiUsage } from "./src/alerts.js";
 import { countAiRequest } from "./src/usage.js";
 import { decideBeforeAction } from "./src/approvals.js";
+import { handleDashboard } from "./src/dashboard.js";
 
 // OpenClaw hands every hook the current Assistance settings, so changes apply without a restart.
 function refreshSettings(event) {
@@ -16,6 +18,20 @@ export default definePluginEntry({
   name: "Assistance",
   description: "Watches your AI agent, asks before risky actions, alerts you, and sends a daily plain-English summary.",
   register(api) {
+    // Assistance's dashboard: a local page, protected by its own private link.
+    try {
+      api.registerHttpRoute({ path: "/plugins/assistance", auth: "plugin", match: "prefix", handler: handleDashboard });
+    } catch (err) {
+      console.error("[assistance] could not add the dashboard page:", err?.message);
+    }
+
+    // Assistance's dashboard: a local page, protected by its own private link.
+    try {
+      api.registerHttpRoute({ path: "/assistance", auth: "plugin", match: "prefix", handler: handleDashboard });
+    } catch (err) {
+      console.error("[assistance] could not add the dashboard page:", err?.message);
+    }
+
     // Runs right before every tool call: risky actions wait for your approval.
     api.on("before_tool_call", (event, ctx) => {
       try {

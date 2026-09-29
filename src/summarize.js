@@ -17,12 +17,12 @@ const FRIENDLY_NAMES = {
 
 // Code Mode: the agent writes a tiny script to call its other tools.
 // Those tools get logged on their own, so the script itself isn't counted as an action.
-function isScript(action) {
+export function isScript(action) {
   return action.kind === "code_mode_exec" ||
     (action.tool === "exec" && typeof action.params?.code === "string");
 }
 
-function describe(action) {
+export function describe(action) {
   if (isScript(action)) return "ran a small script";
   return FRIENDLY_NAMES[action.tool] ?? `used the "${action.tool}" tool`;
 }
@@ -32,7 +32,7 @@ function plural(count, word) {
 }
 
 // Why Assistance stopped an action, or null if Assistance didn't stop it.
-function blockedReason(action) {
+export function blockedReason(action) {
   const error = String(action.error ?? "");
   if (/paused this agent/i.test(error)) return "paused";
   if (/denied by user/i.test(error)) return "denied";
@@ -42,7 +42,7 @@ function blockedReason(action) {
 }
 
 // True when the action happened in a background run, like the heartbeat or a scheduled task.
-function isBackground(action) {
+export function isBackground(action) {
   if (action.trigger) return !["user", "manual"].includes(action.trigger);
   return /heartbeat|cron/i.test(`${action.error ?? ""} ${action.session ?? ""}`);
 }
