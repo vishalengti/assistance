@@ -1,8 +1,12 @@
-import { keyMatches } from "./dashboard-key.js";
+import fs from "node:fs";
+import { DATA_DIR, PAUSE_FILE } from "./config.js";
+import { keyMatches, dashboardKey } from "./dashboard-key.js";
 import { gatherDashboard } from "./dashboard-data.js";
 import { renderDashboard } from "./dashboard-page.js";
+import { raise } from "./alerts.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const BASE = "/plugins/assistance";
 
 function send(res, status, type, body) {
   res.statusCode = status;
@@ -14,21 +18,79 @@ function send(res, status, type, body) {
   res.end(body);
 }
 
-// Answers requests for the dashboard page.
+const text = (res, status, message) => send(res, status, "text/plain; charset=utf-8", message);
+
+// After a button press, send the browser back to the dashboard.
+function backToDashboard(res) {
+  res.statusCode = 303;
+  res.setHeader("Location", `${BASE}?key=${dashboardKey()}`);
+  res.setHeader("Cache-Control", "no-store");
+  res.end();
+}
+
+// The buttons. Each one does its job, then tells you on your channels,
+// so you always hear about it, even if it wasn't you who pressed it.
+const BUTTONS = {
+  pause() {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PAUSE_FILE, new Date().toISOString());
+    raise({ key: `paused:${Date.now()}`, kind: "control", severity: "high", message: "was paused from the dashboard" });
+  },
+  resume() {
+    if (fs.existsSync(PAUSE_FILE)) fs.unlinkSync(PAUSE_FILE);
+    raise({ key: `resumed:${Date.now()}`, kind: "control", severity: "high", message: "was resumed from the dashboard" });
+  },
+};
+
+// Answers requests for the dashboard page and its buttons.
 export async function handleDashboard(req, res) {
   const url = new URL(req.url || "/", "http://localhost");
+
+  // 1. Only this computer.
   if (!LOOPBACK.has(req.socket?.remoteAddress || "")) {
-    send(res, 403, "text/plain; charset=utf-8", "Assistance's dashboard only opens on this computer.");
+    text(res, 403, "Assistance's dashboard only opens on this computer.");
     return true;
   }
+  // 2. Only with your private key.
   if (!keyMatches(url.searchParams.get("key"))) {
-    send(res, 401, "text/plain; charset=utf-8", "Open your dashboard with: node scripts/dashboard-link.js");
+    text(res, 401, "Open your dashboard with: node scripts/dashboard-link.js");
     return true;
   }
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    send(res, 405, "text/plain; charset=utf-8", "This page can only be viewed for now.");
+
+  // 3. Viewing the page.
+  if (url.pathname === BASE || url.pathname === BASE + "/") {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      text(res, 405, "Use the buttons on the dashboard.");
+      return true;
+    }
+    send(res, 200, "text/html; charset=utf-8", renderDashboard(gatherDashboard(), dashboardKey()));
     return true;
   }
-  send(res, 200, "text/html; charset=utf-8", renderDashboard(gatherDashboard()));
+
+  // 4. Pressing a button.
+  const name = url.pathname.slice(BASE.length + 1);
+  const button = Object.hasOwn(BUTTONS, name) ? BUTTONS[name] : null;
+  if (!button) {
+    text(res, 404, "Not found.");
+    return true;
+  }
+  if (req.method !== "POST") {
+    text(res, 405, "Buttons only work from the dashboard.");
+    return true;
+  }
+  // Browsers mark every request with where it came from, and other websites can't fake it.
+  // This stops any other page you visit from pressing these buttons for you.
+  if (req.headers["sec-fetch-site"] !== "same-origin") {
+    text(res, 403, "Buttons only work from the dashboard itself.");
+    return true;
+  }
+  try {
+    button();
+  } catch (err) {
+    console.error(`[assistance] the ${name} button failed:`, err?.message);
+    text(res, 500, `The ${name} button didn't work. Check the Gateway log.`);
+    return true;
+  }
+  backToDashboard(res);
   return true;
 }

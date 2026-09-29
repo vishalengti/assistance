@@ -54,14 +54,24 @@ section{margin-bottom:32px}ul{list-style:none;margin:0;padding:0}
 .item{padding:10px 0;border-top:1px solid #D3D8DE;font-size:14.5px}
 .item span{display:block;color:#5A6270;font-size:13px;margin-top:2px}
 .empty{padding:12px 0;border-top:1px solid #D3D8DE;color:#5A6270}
+.controls{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.controls form{margin:0}
+button{font:inherit;font-weight:600;border:0;border-radius:20px;padding:9px 18px;cursor:pointer}
+.pause{background:#1B1F24;color:#fff}
+.resume{background:#3D8BD9;color:#fff}
 footer{margin-top:24px;padding-top:16px;border-top:1px solid #D3D8DE;color:#5A6270;font-size:13px}`;
 
 function list(items, render, emptyText) {
   return items.length ? items.map(render).join("") : `<li class="empty">${emptyText}</li>`;
 }
 
+// One button, as a tiny form. No scripts needed.
+function button(name, label, key) {
+  return `<form method="post" action="/plugins/assistance/${name}?key=${esc(key)}"><button class="${name}" type="submit">${label}</button></form>`;
+}
+
 // Builds the whole dashboard page from the gathered data.
-export function renderDashboard(d) {
+export function renderDashboard(d, key) {
   const s = d.settings;
   const limits = s.dailyAiRequestLimits || {};
 
@@ -90,7 +100,8 @@ export function renderDashboard(d) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="30"><title>Assistance</title><style>${CSS}</style></head>
 <body><main>
 <header><div><h1>Assistance</h1><div class="sub">The safety layer for your OpenClaw agent</div></div>
-<div class="status"><span class="dot" style="background:${d.paused ? "#E0533D" : "#3D8BD9"}"></span>${d.paused ? "Agent paused" : "Watching your agent"}</div></header>
+<div class="controls"><div class="status"><span class="dot" style="background:${d.paused ? "#E0533D" : "#3D8BD9"}"></span>${d.paused ? "Agent paused" : "Watching your agent"}</div>
+${d.paused ? button("resume", "Resume agent", key) : button("pause", "Pause agent", key)}</div></header>
 ${d.paused ? '<div class="paused">Your agent is paused. Every action is blocked until you resume it.</div>' : ""}
 <div class="grid">
 <div><section><h2>Timeline</h2><ul>${timeline}</ul></section></div>
