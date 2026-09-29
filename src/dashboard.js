@@ -5,9 +5,12 @@ import { gatherDashboard } from "./dashboard-data.js";
 import { renderDashboard } from "./dashboard-page.js";
 import { raise } from "./alerts.js";
 import { loadTrusted, untrust } from "./approvals.js";
+import { sendReport } from "./report.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const BASE = "/plugins/assistance";
+const REPORT_GAP_MS = 60 * 1000;
+let lastReportAt = 0;
 
 function send(res, status, type, body) {
   res.statusCode = status;
@@ -47,6 +50,15 @@ const BUTTONS = {
     if (!item) return;
     untrust(item.key);
     raise({ key: `untrusted:${Date.now()}`, kind: "control", severity: "high", message: "must ask first again for an action removed from trusted actions on the dashboard", details: item.label });
+  },
+  // Sends the daily report right now. The report itself arrives on your channels,
+  // so no extra alert is needed. At most once a minute, so it can't flood you.
+  async report() {
+    if (Date.now() - lastReportAt < REPORT_GAP_MS) {
+      return { status: 429, message: "A report was sent less than a minute ago. Go back and try again shortly." };
+    }
+    await sendReport();
+    lastReportAt = Date.now();
   },
 };
 
@@ -93,7 +105,11 @@ export async function handleDashboard(req, res) {
     return true;
   }
   try {
-    button(url);
+    const problem = await button(url);
+    if (problem) {
+      text(res, problem.status, problem.message);
+      return true;
+    }
   } catch (err) {
     console.error(`[assistance] the ${name} button failed:`, err?.message);
     text(res, 500, `The ${name} button didn't work. Check the Gateway log.`);

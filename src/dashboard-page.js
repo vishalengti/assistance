@@ -59,6 +59,7 @@ section{margin-bottom:32px}ul{list-style:none;margin:0;padding:0}
 button{font:inherit;font-weight:600;border:0;border-radius:20px;padding:9px 18px;cursor:pointer}
 .pause{background:#1B1F24;color:#fff}
 .resume{background:#3D8BD9;color:#fff}
+.report{background:transparent;color:#1B1F24;border:1px solid #1B1F24}
 .trusted{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .trusted form{margin:0;flex:none}
 .untrust{background:transparent;color:#E0533D;border:1px solid #E0533D;padding:5px 12px;font-size:13px}
@@ -105,6 +106,7 @@ export function renderDashboard(d, key) {
 <body><main>
 <header><div><h1>Assistance</h1><div class="sub">The safety layer for your OpenClaw agent</div></div>
 <div class="controls"><div class="status"><span class="dot" style="background:${d.paused ? "#E0533D" : "#3D8BD9"}"></span>${d.paused ? "Agent paused" : "Watching your agent"}</div>
+${button("report", "Send report now", key)}
 ${d.paused ? button("resume", "Resume agent", key) : button("pause", "Pause agent", key)}</div></header>
 ${d.paused ? '<div class="paused">Your agent is paused. Every action is blocked until you resume it.</div>' : ""}
 <div class="grid">
