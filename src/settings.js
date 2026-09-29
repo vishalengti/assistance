@@ -37,16 +37,30 @@ export function applyConfig(config) {
   Object.assign(SETTINGS, next);
 }
 
-// Reads Assistance's settings straight from OpenClaw's config file.
-// Scripts like the daily report run outside OpenClaw, so they need this.
-function loadFromOpenClawConfig() {
+// OpenClaw's config file, where Assistance's settings live.
+const CONFIG_FILE = path.join(os.homedir(), ".openclaw", "openclaw.json");
+let lastSeen = null;
+
+// Reads Assistance's settings straight from OpenClaw's config file, but only when the file
+// has changed since last time. Cheap enough to run before every action.
+// This is how changes from the dashboard or "openclaw config set" take effect,
+// without OpenClaw having to reload the whole plugin.
+export function refreshFromFile() {
+  let stamp;
   try {
-    const file = path.join(os.homedir(), ".openclaw", "openclaw.json");
-    const config = JSON5.parse(fs.readFileSync(file, "utf8"));
-    applyConfig(config?.plugins?.entries?.assistance?.config);
+    const info = fs.statSync(CONFIG_FILE);
+    stamp = `${info.mtimeMs}:${info.size}`;
   } catch {
-    // no config file, or it couldn't be read: keep the defaults
+    return; // no config file: keep the current settings
+  }
+  if (stamp === lastSeen) return;
+  try {
+    const config = JSON5.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
+    applyConfig(config?.plugins?.entries?.assistance?.config);
+    lastSeen = stamp;
+  } catch {
+    // the file is mid-save or unreadable: keep the current settings and try again next time
   }
 }
 
-loadFromOpenClawConfig();
+refreshFromFile();

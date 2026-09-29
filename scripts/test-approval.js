@@ -9,7 +9,12 @@ const samples = [
   { tool: "exec", params: { command: "npm install some-package" } },
   { tool: "read", params: { path: path.join(DATA_DIR, "actions.jsonl") } },
   { tool: "cron", params: { action: "add", name: "daily check", schedule: "0 9 * * *" } },
-    { tool: "web_fetch", params: { url: "http://127.0.0.1:18789/plugins/assistance/resume" } },
+  { tool: "web_fetch", params: { url: "http://127.0.0.1:18789/plugins/assistance/resume" } },
+  { tool: "exec", params: { command: "openclaw config set plugins.entries.assistance.config.askLevel off" } },
+  { tool: "exec", params: { command: "openclaw plugins disable assistance" } },
+  { tool: "exec", params: { command: "openclaw gateway stop" } },
+  { tool: "gateway", params: { action: "config.patch", raw: '{"plugins":{"entries":{"assistance":{"enabled":false}}}}' } },
+  { tool: "exec", params: { command: "openclaw status" } },
 ];
 
 for (const sample of samples) {

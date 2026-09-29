@@ -31,6 +31,12 @@ const OWN_PATHS = [normalize(DATA_DIR), normalize(PROJECT_DIR)];
 const GATEWAY_PORT = process.env.OPENCLAW_GATEWAY_PORT || "18789";
 const GATEWAY_ADDRESS = new RegExp(`(127\\.0\\.0\\.1|localhost|\\[::1\\]|0\\.0\\.0\\.0):${GATEWAY_PORT}`, "i");
 
+// OpenClaw's own controls. With these, your agent could switch Assistance off, change its
+// settings, or stop the Gateway, so they always need your approval.
+const OPENCLAW_CONTROL = /\bopenclaw(\.cmd|\.mjs|\.exe)?["']?\s+(config|configure|plugins?|gateway|daemon|hooks|update|uninstall|reset|onboard|doctor)\b/i;
+const GATEWAY_TOOL = /^gateway$/i;
+const ASSISTANCE_CONFIG = /plugins\.entries\.assistance|\\?"assistance\\?"\s*:/i;
+
 // Code Mode scripts only coordinate other tools, and those tools are checked on their own.
 export function isScript(action) {
   return action.kind === "code_mode_exec" ||
@@ -85,7 +91,13 @@ export function checkRules(action, options = {}) {
     alerts.push({ key: `${kind}:${id}`, kind, severity, message, details });
 
   // The watchdog protects itself: its files, its code, and the Gateway's controls are off limits.
-  if (OWN_PATHS.some((own) => normalize(text).includes(own)) || GATEWAY_ADDRESS.test(text)) {
+  if (
+    OWN_PATHS.some((own) => normalize(text).includes(own)) ||
+    GATEWAY_ADDRESS.test(text) ||
+    OPENCLAW_CONTROL.test(text) ||
+    GATEWAY_TOOL.test(tool) ||
+    ASSISTANCE_CONFIG.test(text)
+  ) {
     add("self", "high", "tried to touch Assistance's own files or controls");
   }
 

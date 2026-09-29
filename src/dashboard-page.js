@@ -1,5 +1,5 @@
 // Turns any text into safe display text, so nothing your agent wrote can run as code.
-const esc = (value) =>
+export const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // Shows just the time for today, and the date plus the time for anything older.
@@ -31,7 +31,7 @@ const DECISIONS = {
   cancelled: "Refused, nobody could approve",
 };
 
-const CSS = `*{box-sizing:border-box}body{margin:0;background:#E9ECEF;color:#1B1F24;font-family:"Segoe UI",system-ui,sans-serif}
+export const CSS = `*{box-sizing:border-box}body{margin:0;background:#E9ECEF;color:#1B1F24;font-family:"Segoe UI",system-ui,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:32px 24px 48px}
 header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:40px;margin:0}
@@ -63,6 +63,7 @@ button{font:inherit;font-weight:600;border:0;border-radius:20px;padding:9px 18px
 .trusted{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .trusted form{margin:0;flex:none}
 .untrust{background:transparent;color:#E0533D;border:1px solid #E0533D;padding:5px 12px;font-size:13px}
+.link{color:#1B1F24;font-weight:600}
 footer{margin-top:24px;padding-top:16px;border-top:1px solid #D3D8DE;color:#5A6270;font-size:13px}`;
 
 function list(items, render, emptyText) {
@@ -126,6 +127,7 @@ ${d.paused ? '<div class="paused">Your agent is paused. Every action is blocked 
 <li class="item">Ask first before: ${esc(s.askLevel)} risk actions</li>
 <li class="item">Reach me on: ${esc((s.channels || []).join(", "))}</li>
 <li class="item">Wait for my answer: ${esc(s.approvalTimeoutMinutes)} minutes</li>
+<li class="item"><a class="link" href="/plugins/assistance/settings?key=${esc(key)}">Change settings</a></li>
 </ul></section>
 </div></div>
 <footer>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings. This page refreshes every 30 seconds.</footer>

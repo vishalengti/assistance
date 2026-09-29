@@ -1,15 +1,15 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
-import { applyConfig } from "./src/settings.js";
+import { refreshFromFile } from "./src/settings.js";
 import { recordAction, shrinkParams } from "./src/logger.js";
 import { watchAction, watchAiUsage } from "./src/alerts.js";
 import { countAiRequest } from "./src/usage.js";
 import { decideBeforeAction } from "./src/approvals.js";
-import { handleDashboard } from "./src/dashboard.js";
+import { createDashboardHandler } from "./src/dashboard.js";
 
-// OpenClaw hands every hook the current Assistance settings, so changes apply without a restart.
-function refreshSettings(event) {
-  const config = event?.context?.pluginConfig;
-  if (config && typeof config === "object") applyConfig(config);
+// Before each action, pick up any settings change saved in OpenClaw's config file.
+// Read from the file itself, because OpenClaw's in-memory copy can lag behind.
+function refreshSettings() {
+  refreshFromFile();
 }
 
 export default definePluginEntry({
@@ -19,7 +19,7 @@ export default definePluginEntry({
   register(api) {
     // Assistance's dashboard: a local page, protected by its own private link.
     try {
-      api.registerHttpRoute({ path: "/plugins/assistance", auth: "plugin", match: "prefix", handler: handleDashboard });
+      api.registerHttpRoute({ path: "/plugins/assistance", auth: "plugin", match: "prefix", handler: createDashboardHandler(api) });
     } catch (err) {
       console.error("[assistance] could not add the dashboard page:", err?.message);
     }

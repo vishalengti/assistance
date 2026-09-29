@@ -6,11 +6,17 @@ import { renderDashboard } from "./dashboard-page.js";
 import { raise } from "./alerts.js";
 import { loadTrusted, untrust } from "./approvals.js";
 import { sendReport } from "./report.js";
+import { SETTINGS, applyConfig, refreshFromFile } from "./settings.js";
+import { renderSettings } from "./settings-page.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const BASE = "/plugins/assistance";
 const REPORT_GAP_MS = 60 * 1000;
 let lastReportAt = 0;
+const MAX_FORM_BYTES = 4096;
+
+// OpenClaw's official way for a plugin to save config. Handed over when the plugin starts.
+let saveOpenClawConfig = null;
 
 function send(res, status, type, body) {
   res.statusCode = status;
@@ -62,6 +68,92 @@ const BUTTONS = {
   },
 };
 
+// Reads a small submitted form. Anything unusually large is refused.
+function readForm(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > MAX_FORM_BYTES) {
+        reject(new Error("form too large"));
+        req.destroy();
+      }
+    });
+    req.on("end", () => resolve(new URLSearchParams(body)));
+    req.on("error", reject);
+  });
+}
+
+const NAMES = {
+  mode: "Alerts",
+  askLevel: "Ask me first",
+  channels: "Reach me on",
+  approvalTimeoutMinutes: "Wait for my answer (minutes)",
+};
+
+// Checks every submitted value against the allowed choices. Returns the new settings, or a problem.
+function checkSettingsForm(form) {
+  const mode = form.get("mode");
+  const askLevel = form.get("askLevel");
+  const channels = [...new Set(form.getAll("channels"))];
+  const minutes = Number(form.get("approvalTimeoutMinutes"));
+
+  if (!["relaxed", "balanced", "strict"].includes(mode)) return { problem: "Please choose an alert level." };
+  if (!["high", "medium", "off"].includes(askLevel)) return { problem: "Please choose when to be asked first." };
+  if (channels.length === 0 || channels.some((c) => !["telegram", "email"].includes(c))) {
+    return { problem: "Please pick at least one way to reach you: Telegram or email." };
+  }
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
+    return { problem: "The waiting time must be a whole number of minutes, from 1 to 60." };
+  }
+  if (askLevel === "off" && SETTINGS.askLevel !== "off" && form.get("confirmOff") !== "yes") {
+    return { problem: "To turn \"Ask me first\" off, tick the box confirming you understand the risk." };
+  }
+  return { next: { mode, askLevel, channels, approvalTimeoutMinutes: minutes } };
+}
+
+// Saves new settings into OpenClaw's config, applies them right away, and tells you what changed.
+async function saveSettings(next) {
+  const changes = Object.keys(next).filter((name) => String(SETTINGS[name]) !== String(next[name]));
+  if (changes.length === 0) return;
+  if (!saveOpenClawConfig) {
+    throw new Error("this OpenClaw version doesn't let plugins save settings");
+  }
+
+  // "none" stops OpenClaw from swapping out the whole plugin after the save.
+  // Assistance picks up the change itself, by rereading the config file before each action.
+  await saveOpenClawConfig({
+    afterWrite: { mode: "none", reason: "Assistance rereads its settings from the config file itself" },
+    mutate(draft) {
+      draft.plugins ??= {};
+      draft.plugins.entries ??= {};
+      draft.plugins.entries.assistance ??= {};
+      const entry = draft.plugins.entries.assistance;
+      entry.config = { ...(entry.config ?? {}), ...next, channels: next.channels.join(",") };
+    },
+  });
+
+  // Sent before the new settings apply, so it reaches the channels you had until now.
+  raise({
+    key: `settings:${Date.now()}`,
+    kind: "control",
+    severity: "high",
+    message: "had its Assistance settings changed on the dashboard",
+    details: changes.map((name) => `${NAMES[name]}: ${SETTINGS[name]} to ${next[name]}`).join("; "),
+  });
+  applyConfig({ ...SETTINGS, ...next });
+}
+
+// Called once when the plugin starts, so the dashboard can save settings the official way.
+export function createDashboardHandler(api) {
+  const config = api?.runtime?.config;
+  if (typeof config?.mutateConfigFile === "function") {
+    saveOpenClawConfig = (change) => config.mutateConfigFile(change);
+  }
+  return handleDashboard;
+}
+
 // Answers requests for the dashboard page and its buttons.
 export async function handleDashboard(req, res) {
   const url = new URL(req.url || "/", "http://localhost");
@@ -76,6 +168,8 @@ export async function handleDashboard(req, res) {
     text(res, 401, "Open your dashboard with: node scripts/dashboard-link.js");
     return true;
   }
+  // Pick up any settings change saved in OpenClaw's config, so the page shows what's really in use.
+  refreshFromFile();
 
   // 3. Viewing the page.
   if (url.pathname === BASE || url.pathname === BASE + "/") {
@@ -87,7 +181,37 @@ export async function handleDashboard(req, res) {
     return true;
   }
 
-  // 4. Pressing a button.
+  // 4. The settings page: viewing it, and saving it.
+  if (url.pathname === BASE + "/settings") {
+    if (req.method === "GET" || req.method === "HEAD") {
+      send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey()));
+      return true;
+    }
+    if (req.method !== "POST") {
+      text(res, 405, "Use the settings page.");
+      return true;
+    }
+    if (req.headers["sec-fetch-site"] !== "same-origin") {
+      text(res, 403, "Settings can only be saved from the settings page itself.");
+      return true;
+    }
+    try {
+      const { problem, next } = checkSettingsForm(await readForm(req));
+      if (problem) {
+        text(res, 400, problem + " Go back and try again.");
+        return true;
+      }
+      await saveSettings(next);
+    } catch (err) {
+      console.error("[assistance] could not save settings:", err?.message);
+      text(res, 500, "Your settings couldn't be saved, so nothing changed. You can still use: openclaw config set plugins.entries.assistance.config.<name> <value>");
+      return true;
+    }
+    backToDashboard(res);
+    return true;
+  }
+
+  // 5. Pressing a button.
   const name = url.pathname.slice(BASE.length + 1);
   const button = Object.hasOwn(BUTTONS, name) ? BUTTONS[name] : null;
   if (!button) {
