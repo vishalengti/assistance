@@ -1,4 +1,3 @@
-import { handleDashboard } from "./src/dashboard.js";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { applyConfig } from "./src/settings.js";
 import { recordAction, shrinkParams } from "./src/logger.js";
@@ -21,13 +20,6 @@ export default definePluginEntry({
     // Assistance's dashboard: a local page, protected by its own private link.
     try {
       api.registerHttpRoute({ path: "/plugins/assistance", auth: "plugin", match: "prefix", handler: handleDashboard });
-    } catch (err) {
-      console.error("[assistance] could not add the dashboard page:", err?.message);
-    }
-
-    // Assistance's dashboard: a local page, protected by its own private link.
-    try {
-      api.registerHttpRoute({ path: "/assistance", auth: "plugin", match: "prefix", handler: handleDashboard });
     } catch (err) {
       console.error("[assistance] could not add the dashboard page:", err?.message);
     }

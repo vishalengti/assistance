@@ -2,9 +2,14 @@
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+// Shows just the time for today, and the date plus the time for anything older.
 const clock = (iso) => {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (Number.isNaN(t)) return "";
+  const when = new Date(t);
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (when.toDateString() === new Date().toDateString()) return time;
+  return `${when.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 };
 
 const capital = (text) => {
@@ -38,7 +43,7 @@ h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:26px;ma
 .grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:40px;margin-top:32px}
 @media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
 section{margin-bottom:32px}ul{list-style:none;margin:0;padding:0}
-.row{display:grid;grid-template-columns:72px 100px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid #D3D8DE;font-size:15px}
+.row{display:grid;grid-template-columns:110px 100px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid #D3D8DE;font-size:15px}
 .time{color:#5A6270;font-variant-numeric:tabular-nums}
 .tag{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .tag i{width:8px;height:8px;border-radius:4px;display:inline-block}
@@ -106,6 +111,6 @@ ${d.paused ? '<div class="paused">Your agent is paused. Every action is blocked 
 <li class="item">Wait for my answer: ${esc(s.approvalTimeoutMinutes)} minutes</li>
 </ul></section>
 </div></div>
-<footer>Your data never leaves this computer. This page refreshes every 30 seconds.</footer>
+<footer>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings. This page refreshes every 30 seconds.</footer>
 </main></body></html>`;
 }
