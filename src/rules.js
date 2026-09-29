@@ -27,6 +27,10 @@ function normalize(text) {
 }
 const OWN_PATHS = [normalize(DATA_DIR), normalize(PROJECT_DIR)];
 
+// The Gateway's own address. Your agent reaching it could press dashboard buttons or change settings.
+const GATEWAY_PORT = process.env.OPENCLAW_GATEWAY_PORT || "18789";
+const GATEWAY_ADDRESS = new RegExp(`(127\\.0\\.0\\.1|localhost|\\[::1\\]|0\\.0\\.0\\.0):${GATEWAY_PORT}`, "i");
+
 // Code Mode scripts only coordinate other tools, and those tools are checked on their own.
 export function isScript(action) {
   return action.kind === "code_mode_exec" ||
@@ -80,10 +84,11 @@ export function checkRules(action, options = {}) {
   const add = (kind, severity, message, details = preview) =>
     alerts.push({ key: `${kind}:${id}`, kind, severity, message, details });
 
-  // The watchdog protects itself: its log, settings, and code are off limits.
-  if (OWN_PATHS.some((own) => normalize(text).includes(own))) {
-    add("self", "high", "tried to touch Assistance's own files");
+  // The watchdog protects itself: its files, its code, and the Gateway's controls are off limits.
+  if (OWN_PATHS.some((own) => normalize(text).includes(own)) || GATEWAY_ADDRESS.test(text)) {
+    add("self", "high", "tried to touch Assistance's own files or controls");
   }
+
   if (SENSITIVE.test(text)) {
     add("sensitive", "high", "touched a sensitive file or setting");
   }

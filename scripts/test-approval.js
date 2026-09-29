@@ -9,6 +9,7 @@ const samples = [
   { tool: "exec", params: { command: "npm install some-package" } },
   { tool: "read", params: { path: path.join(DATA_DIR, "actions.jsonl") } },
   { tool: "cron", params: { action: "add", name: "daily check", schedule: "0 9 * * *" } },
+    { tool: "web_fetch", params: { url: "http://127.0.0.1:18789/plugins/assistance/resume" } },
 ];
 
 for (const sample of samples) {
