@@ -3,6 +3,7 @@ import { DATA_DIR, ALERTS_FILE } from "./config.js";
 import { SETTINGS } from "./settings.js";
 import { notify } from "./notify.js";
 import { checkRules, checkRepeats } from "./rules.js";
+import { tidyLog } from "./tidy.js";
 
 const LEVELS = { low: 1, medium: 2, high: 3 };
 const MODE_MINIMUM = { relaxed: 3, balanced: 2, strict: 1 };
@@ -20,6 +21,12 @@ export function raise(alert) {
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.appendFileSync(ALERTS_FILE, JSON.stringify({ time: new Date(now).toISOString(), ...alert }) + "\n");
+      try {
+        tidyLog(ALERTS_FILE);
+      } catch (err) {
+        console.error("[assistance] could not tidy the alert log:", err?.message);
+      }
+  
 
   const subject = `Assistance ${alert.severity} alert: your agent ${alert.message}`.slice(0, 150);
   const text =

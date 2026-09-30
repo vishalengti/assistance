@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { DATA_DIR, LOG_FILE, MAX_TEXT } from "./config.js";
+import { tidyLog } from "./tidy.js";
 
 // Input fields whose values are never stored, not even shortened.
 const SECRET_WORDS = ["password", "token", "secret", "apikey", "api_key", "authorization", "cookie"];
@@ -29,6 +30,11 @@ export function shrinkParams(params) {
 export function recordAction(action) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.appendFileSync(LOG_FILE, JSON.stringify(action) + "\n");
+  try {
+    tidyLog(LOG_FILE);
+  } catch (err) {
+    console.error("[assistance] could not tidy the action log:", err?.message);
+  }
 }
 
 // Reads every action back, skipping any damaged line instead of crashing.

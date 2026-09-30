@@ -84,7 +84,7 @@ a{color:#1F5FA8;text-decoration:none}a:hover{color:#123E70;text-decoration:under
 button{font:inherit;cursor:pointer}
 button:focus-visible,a:focus-visible{outline:2px solid #1F5FA8;outline-offset:3px}
 form{margin:0}
-footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;color:#5A6270}
+footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;line-height:1.5;color:#5A6270;display:flex;flex-direction:column;gap:4px}
 .shell{display:flex;min-height:100vh}
 .side{width:248px;flex-shrink:0;padding:32px 20px;border-right:1px solid rgba(22,25,29,.08);display:flex;flex-direction:column;gap:36px}
 .brand{display:flex;align-items:center;gap:12px;padding:0 12px;font-family:${SERIF};font-size:27px;line-height:1}
@@ -109,6 +109,26 @@ footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;co
 .calm{background:#fff;border-radius:24px;padding:22px 28px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
 .calm small{font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5A6270}
 .calm b{font-size:17px;font-weight:600}.calm span{font-size:14.5px;line-height:1.5;color:#5A6270;max-width:720px}
+.wait{background:#16191D;color:#fff;border-radius:28px;padding:28px 32px;display:flex;gap:40px;flex-wrap:wrap}
+.wait-main{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.wait-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.wait-top small{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9EA3AC}
+.risk{display:flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:13px;font-size:13px;font-weight:600}
+.risk i{width:7px;height:7px;border-radius:4px}
+.wait h2{font-size:36px;line-height:1.08;color:#fff}
+.wait code{background:#22252B;border-radius:12px;padding:12px 16px;font-family:${MONO};font-size:13.5px;color:#E6E8EC;word-break:break-all}
+.wait-note{font-size:14px;color:#A9AEB7}
+.wait-more{font-size:13.5px;color:#C9CDD4;padding-top:4px;border-top:1px solid #2A2D33}
+.wait-side{flex:0 1 300px;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+.clock{display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.wait-actions{display:flex;flex-direction:column;gap:10px}
+.wait-actions form,.wait-actions .pill{width:100%}
+.wait-actions .pill{justify-content:center;text-decoration:none}
+.light-pill{background:#fff;color:#16191D;border:0}.light-pill:hover{color:#16191D;text-decoration:none}
+.outline-pill{background:transparent;color:#fff;border:1.5px solid #fff}
+.wait-actions span{font-size:12.5px;line-height:1.45;color:#9EA3AC;text-align:center}
+@keyframes drain{from{stroke-dashoffset:0}to{stroke-dashoffset:56.55}}
+@media(prefers-reduced-motion:no-preference){.drain{animation-name:drain;animation-timing-function:linear;animation-fill-mode:forwards}}
 .today{display:flex;flex-direction:column;gap:14px}
 .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .card{background:#fff;border-radius:20px;padding:20px 22px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
@@ -118,8 +138,6 @@ footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;co
 .bar{height:6px;border-radius:3px;background:#E4E7EB;overflow:hidden}.bar i{display:block;height:100%;border-radius:3px;background:#2F7FD1}
 .bar.full i{background:#C23A1F}
 .link-card{color:inherit;text-decoration:none}.link-card:hover{text-decoration:none;box-shadow:0 0 0 1.5px #1F5FA8}
-.ai{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:12px 20px;font-size:14px;color:#4A515C;box-shadow:0 1px 2px rgba(22,25,29,.05)}
-.ai b{color:#16191D;font-weight:600}.ai .bar{flex:1 1 160px;max-width:320px}
 .cols{display:flex;gap:28px;align-items:flex-start}
 .panel{background:#fff;border-radius:24px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
 .timeline{flex:1.7 1 0;min-width:0;padding:24px 28px 12px;display:flex;flex-direction:column}
@@ -165,6 +183,44 @@ function action(name, label, key, cls, item) {
 
 const ASK_NAMES = { high: "High risk only", medium: "Medium and high risk", off: "Off" };
 
+// The black card for a request your agent is waiting on. Assistance can't answer it for you,
+// on purpose: only OpenClaw's own approval screens can, so the card sends you there.
+function waitingCard(list, key) {
+  const w = list[0];
+  const total = Math.max(1, Date.parse(w.expiresAt) - Date.parse(w.time));
+  const elapsed = Math.min(total, Math.max(0, Date.now() - Date.parse(w.time)));
+  const minutesLeft = Math.max(0, Math.ceil((total - elapsed) / 60000));
+  const high = w.severity === "high";
+  const color = high ? "#FF9F8A" : "#FFB547";
+  const ring = 56.55; // the ring's length, for the countdown
+  const more = list.slice(1);
+  return `<section class="wait" aria-labelledby="waiting-title">
+<div class="wait-main">
+<div class="wait-top"><small id="waiting-title">Waiting for you</small><span class="risk" style="color:${color};background:${high ? "rgba(255,138,115,.14)" : "rgba(255,181,71,.14)"}"><i style="background:${color}"></i>${high ? "High risk" : "Medium risk"}</span></div>
+<h2>${esc(w.title)}</h2>
+${w.detail ? `<code>${esc(w.detail)}</code>` : ""}
+<span class="wait-note">${esc(w.source)}. ${esc(w.history)}.</span>
+${more.length ? `<span class="wait-more">${more.length} more waiting: ${more.map((m) => esc(m.title.replace(/^Your agent wants to /, ""))).join(", ")}</span>` : ""}
+</div>
+<div class="wait-side">
+<div class="clock" title="Refused automatically at ${esc(clock(w.expiresAt))}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="#33363D" stroke-width="2.6"></circle><circle class="drain" cx="12" cy="12" r="9" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="${ring}" stroke-dashoffset="${((elapsed / total) * ring).toFixed(2)}" transform="rotate(-90 12 12)" style="animation-duration:${Math.round(total / 1000)}s;animation-delay:-${Math.round(elapsed / 1000)}s"></circle></svg><span>${minutesLeft <= 1 ? "Less than a minute left" : `About ${minutesLeft} minutes left`}</span></div>
+<div class="wait-actions">
+<a class="pill light-pill" href="/" target="_blank" rel="noopener">Answer in OpenClaw</a>
+${action("pause", "Pause agent", key, "pill outline-pill")}
+<span>Assistance can't answer for you, on purpose. If time runs out, the answer is no.</span>
+</div>
+</div>
+</section>`;
+}
+
+// How long Assistance's own checks take, measured, so nobody has to take it on trust.
+function speedNote(speed) {
+  const tail = "How fast your agent replies depends on the AI model you use in OpenClaw and on your computer.";
+  if (!speed) return `Speed: Assistance adds only a few milliseconds to each action. ${tail}`;
+  const ms = speed.perAction < 1 ? "under 1 ms" : `about ${speed.perAction.toFixed(speed.perAction < 10 ? 1 : 0)} ms`;
+  return `Speed: Assistance adds ${ms} to each action, measured over the last ${speed.count} actions. ${tail}`;
+}
+
 // Builds the whole dashboard page from the gathered data.
 export function renderDashboard(d, key, filter = "all", showAll = false) {
   const s = d.settings;
@@ -183,13 +239,9 @@ export function renderDashboard(d, key, filter = "all", showAll = false) {
 
   const waiting = d.paused
     ? `<div class="banner" role="status"><i></i><span>Your agent is paused. Every action is blocked until you resume it.</span></div>`
-    : `<section class="calm" aria-labelledby="waiting-title"><small id="waiting-title">Waiting for you</small><b>Nothing is waiting for you</b><span>When your agent wants to do something risky, OpenClaw asks you in your chat, and Assistance alerts you on ${esc(channelNames(s.channels))}.</span></section>`;
-
-  // AI usage appears only when you've set a daily limit for a provider.
-  const ai = d.aiUsage;
-  const aiLine = ai && ai.limit
-    ? `<div class="ai"><span><b>AI requests, ${esc(ai.name)}:</b> ${Number(ai.used) || 0} of ${Number(ai.limit)} used today. ${esc(ai.note)}</span><span class="bar${ai.used >= ai.limit ? " full" : ""}"><i style="width:${Math.min(100, Math.round(((Number(ai.used) || 0) / ai.limit) * 100))}%"></i></span></div>`
-    : "";
+    : d.waiting && d.waiting.length
+      ? waitingCard(d.waiting, key)
+      : `<section class="calm" aria-labelledby="waiting-title"><small id="waiting-title">Waiting for you</small><b>Nothing is waiting for you</b><span>When your agent wants to do something risky, it waits for your answer in OpenClaw, and Assistance alerts you on ${esc(channelNames(s.channels))}.</span></section>`;
 
   const filters = FILTERS.map(([id, label]) =>
     `<a href="${home}${id === "all" ? "" : `&filter=${id}`}#timeline"${id === pick ? ' aria-current="true"' : ""}>${label}</a>`).join("");
@@ -215,7 +267,7 @@ export function renderDashboard(d, key, filter = "all", showAll = false) {
   const minutes = Number(s.approvalTimeoutMinutes);
 
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="30"><title>Assistance</title><style>${CSS}</style></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${!d.paused && d.waiting && d.waiting.length ? 3 : 30}"><title>Assistance</title><style>${CSS}</style></head>
 <body><div class="shell">
 
 <aside class="side">
@@ -245,7 +297,6 @@ ${waiting}
 <div class="card" title="${esc(alerts.note)}"><span class="label">Alerts sent</span><span class="num">${esc(alerts.value)}</span></div>
 <a class="card link-card" href="${home}&filter=background#timeline" title="${esc(away.note)}"><span class="label">While you were away</span><span class="num">${esc(away.value)}</span></a>
 </div>
-${aiLine}
 </section>
 
 <div class="cols">
@@ -280,7 +331,7 @@ ${trusted}
 </div>
 </div>
 
-<footer>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings. This page refreshes every 30 seconds.</footer>
+<footer><span>${speedNote(d.speed)}</span><span>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings.</span></footer>
 </main>
 </div></body></html>`;
 }

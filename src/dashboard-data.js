@@ -2,7 +2,9 @@ import fs from "node:fs";
 import { LOG_FILE, ALERTS_FILE, APPROVALS_FILE, USAGE_FILE, PAUSE_FILE } from "./config.js";
 import { SETTINGS } from "./settings.js";
 import { isPaused, loadTrusted } from "./approvals.js";
+import { listWaiting } from "./waiting.js";
 import { fromLast24Hours, describe, isScript, blockedReason, isBackground } from "./summarize.js";
+import { timingSummary } from "./timing.js";
 
 // Reads a file with one record per line, skipping damaged lines.
 function readLines(file) {
@@ -66,6 +68,22 @@ function detailsOf(action) {
   return { detail: short.length > limit ? `${short.slice(0, limit - 3)}...` : short, full };
 }
 
+// One short, plain line for an alert or for something you did yourself.
+function alertSentence(x) {
+  const message = String(x.message || "");
+  if (x.kind === "control") {
+    if (message.startsWith("was paused")) return "You paused your agent";
+    if (message.startsWith("was resumed")) return "You resumed your agent";
+    if (message.startsWith("had its Assistance settings changed")) return "You changed Assistance's settings";
+    if (message.startsWith("must ask first again")) return "You removed an always-allowed action";
+  }
+  if (x.kind === "approval") {
+    const wants = message.match(/^wants to (.+?) and is waiting/);
+    if (wants) return `Your agent asked for your OK to ${wants[1]}`;
+  }
+  return `Your agent ${message}`;
+}
+
 // One plain-English line for an action.
 function sentenceOf(action) {
   const what = capital(describe(action));
@@ -89,30 +107,16 @@ function blockedNote(blocked) {
   return Object.entries(counts).map(([why, n]) => `${n} ${words[why]}`).join(", ");
 }
 
-// When the AI request counts start again: midnight in California, shown in your own time.
-function resetTime() {
-  const now = new Date();
-  const pacific = new Date(now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
-  const next = new Date(pacific);
-  next.setHours(24, 0, 0, 0);
-  const reset = new Date(now.getTime() + (next.getTime() - pacific.getTime()));
-  return reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-function usageRow(usage) {
-  const limits = SETTINGS.dailyAiRequestLimits || {};
-  const [provider, limit] = Object.entries(limits)[0] || [];
-  if (!provider) return null;
-  const used = Number(usage[provider]?.ok) || 0;
-  const name = capital(provider);
-  return {
-    used,
-    limit: Number(limit) || 0,
-    name,
-    value: String(used),
-    label: `of ${limit} ${name} requests used`,
-    note: used >= limit ? `Backup models are taking over. Resets at ${resetTime()}.` : `Resets at ${resetTime()}.`,
-  };
+// "You denied something similar 10 minutes ago", from your past answers to the same kind of request.
+function historyOf(wants, decisions) {
+  const last = [...decisions].reverse().find((d) => d.wants === wants);
+  if (!last) return "First time it has asked for this";
+  const minutes = Math.max(1, Math.round((Date.now() - Date.parse(last.time)) / 60000));
+  const when = minutes < 60 ? `${minutes} minute${minutes === 1 ? "" : "s"} ago`
+    : minutes < 1440 ? `${Math.round(minutes / 60)} hour${Math.round(minutes / 60) === 1 ? "" : "s"} ago`
+    : `on ${new Date(last.time).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+  const verb = last.decision === "deny" ? "denied" : /^allow/.test(last.decision) ? "allowed" : "didn't answer";
+  return `You ${verb} something similar ${when}`;
 }
 
 const VERDICTS = {
@@ -127,6 +131,7 @@ const VERDICTS = {
 export function gatherDashboard() {
   const actions = readLines(LOG_FILE).filter((a) => !isScript(a));
   const alerts = readLines(ALERTS_FILE);
+  const approvals = readLines(APPROVALS_FILE);
   const today = fromLast24Hours(actions);
   const usageFile = readJson(USAGE_FILE);
   const pacificToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
@@ -143,14 +148,17 @@ export function gatherDashboard() {
   }));
   // Alerts about your agent, plus quieter notes of what you changed yourself
   // (pausing, resuming, settings), so your own clicks never look like a warning.
-  const alertRows = alerts.slice(-20).map((x) => ({
-    time: x.time,
-    status: x.kind === "control" ? "you" : "alert",
-    text: `Your agent ${x.message}`,
-    detail: String(x.details || "").slice(0, 140),
-    full: String(x.details || ""),
-    background: false,
-  }));
+  const alertRows = alerts.slice(-20).map((x) => {
+    const full = String(x.details || "").replace(/\\\\/g, "\\");
+    return {
+      time: x.time,
+      status: x.kind === "control" ? "you" : "alert",
+      text: alertSentence(x),
+      detail: shortenWorkspace(full).slice(0, 140),
+      full,
+      background: false,
+    };
+  });
 
   let pausedSince = null;
   try {
@@ -175,12 +183,17 @@ export function gatherDashboard() {
       { value: String(fromLast24Hours(alerts).length), label: "Alerts sent", note: channels.length ? `To ${channels.join(" and ")}` : "No channels chosen" },
       { value: String(today.filter(isBackground).length), label: "While you were away", note: "Actions from background runs, like heartbeats and scheduled tasks" },
     ],
-    // Shown only when you've set a daily limit for an AI provider.
-    aiUsage: usageRow(usage),
     timeline: [...actionRows, ...alertRows]
       .sort((x, y) => Date.parse(y.time) - Date.parse(x.time))
       .slice(0, 40),
-    decisions: readLines(APPROVALS_FILE).slice(-8).reverse().map((d) => ({
+    waiting: listWaiting().map((w) => ({
+      ...w,
+      title: `Your agent wants to ${w.wants}`,
+      detail: shortenWorkspace(String(w.details || "").replace(/\\\\/g, "\\")),
+      source: w.background ? "Background run, not something you asked for" : "Asked from your chat",
+      history: historyOf(w.wants, approvals),
+    })),
+    decisions: approvals.slice(-8).reverse().map((d) => ({
       time: d.time,
       verdict: VERDICTS[d.decision] || d.decision,
       what: d.wants,
@@ -188,5 +201,6 @@ export function gatherDashboard() {
     alerts: alerts.slice(-10).reverse(),
     trusted: loadTrusted(),
     settings: { ...SETTINGS },
+    speed: timingSummary(),
   };
 }

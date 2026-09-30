@@ -5,6 +5,7 @@ import { watchAction, watchAiUsage } from "./src/alerts.js";
 import { countAiRequest } from "./src/usage.js";
 import { decideBeforeAction } from "./src/approvals.js";
 import { createDashboardHandler } from "./src/dashboard.js";
+import { recordTiming } from "./src/timing.js";
 
 // Before each action, pick up any settings change saved in OpenClaw's config file.
 // Read from the file itself, because OpenClaw's in-memory copy can lag behind.
@@ -26,6 +27,7 @@ export default definePluginEntry({
 
     // Runs right before every tool call: risky actions wait for your approval.
     api.on("before_tool_call", (event, ctx) => {
+      const started = performance.now();
       try {
         refreshSettings(event);
         return decideBeforeAction({
@@ -33,16 +35,20 @@ export default definePluginEntry({
           agent: ctx?.agentId,
           tool: event?.toolName ?? "unknown",
           kind: ctx?.toolKind,
+          session: ctx?.sessionKey,
           params: event?.params ?? {},
         });
       } catch (err) {
         console.error("[assistance] could not check an action before it ran:", err?.message);
         return undefined;
+      } finally {
+        recordTiming("before", performance.now() - started);
       }
     });
 
     // Runs every time the agent finishes using a tool.
     api.on("after_tool_call", (event, ctx) => {
+      const started = performance.now();
       try {
         refreshSettings(event);
         const base = {
@@ -62,6 +68,8 @@ export default definePluginEntry({
       } catch (err) {
         // A problem in Assistance must never break the agent itself.
         console.error("[assistance] could not check an action:", err?.message);
+      } finally {
+        recordTiming("after", performance.now() - started);
       }
     });
 

@@ -3,6 +3,9 @@ import { DATA_DIR, PAUSE_FILE, TRUSTED_FILE, APPROVALS_FILE } from "./config.js"
 import { SETTINGS } from "./settings.js";
 import { checkRules } from "./rules.js";
 import { raise } from "./alerts.js";
+import { addWaiting, removeWaiting } from "./waiting.js";
+import { isBackground } from "./summarize.js";
+import { tidyLog } from "./tidy.js";
 
 const LEVELS = { low: 1, medium: 2, high: 3 };
 
@@ -60,6 +63,7 @@ export function untrust(key) {
 function recordDecision(entry) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.appendFileSync(APPROVALS_FILE, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
+  tidyLog(APPROVALS_FILE);
 }
 
 // Works out what should happen to an action, without doing anything yet.
@@ -92,6 +96,23 @@ export function decideBeforeAction(action) {
   const details = risky[0].details;
   const label = wants.charAt(0).toUpperCase() + wants.slice(1) + ": " + details;
 
+  // Remember it as waiting, so the dashboard can show it until it's answered.
+  const now = Date.now();
+  let waitingId = null;
+  try {
+    waitingId = addWaiting({
+      time: new Date(now).toISOString(),
+      expiresAt: new Date(now + minutes * 60 * 1000).toISOString(),
+      wants,
+      details,
+      tool: action.tool,
+      severity: risky.some((r) => r.severity === "high") ? "high" : "medium",
+      background: isBackground(action),
+    });
+  } catch (err) {
+    console.error("[assistance] could not note a waiting request:", err?.message);
+  }
+
   // Tell you on your channels too, in case you're not looking at the chat.
   raise({
     key: `approval:${Date.now()}`,
@@ -110,6 +131,11 @@ export function decideBeforeAction(action) {
       timeoutBehavior: "deny",
       allowedDecisions: ["allow-once", "allow-always", "deny"],
       onResolution: (decision) => {
+        try {
+          if (waitingId) removeWaiting(waitingId);
+        } catch (err) {
+          console.error("[assistance] could not clear a waiting request:", err?.message);
+        }
         try {
           recordDecision({ decision, wants, tool: action.tool, details });
           if (decision === "allow-always") trust(risky, label);
