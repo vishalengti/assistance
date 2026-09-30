@@ -167,6 +167,7 @@ footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;li
 .facts span{display:flex;flex-direction:column;gap:3px}
 .facts small{font-size:12.5px;color:#5A6270}.facts b{font-size:14.5px;font-weight:600}
 .change{height:44px;display:flex;align-items:center;font-size:14.5px;font-weight:600}
+.view{height:44px;display:flex;align-items:center;padding:0 4px;font-size:14px;font-weight:600;flex-shrink:0}
 @media(max-width:1100px){.cols{flex-direction:column}.timeline,.side-panels{width:100%}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:860px){.shell{flex-direction:column}.side{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:16px;padding:16px 20px;border-right:0;border-bottom:1px solid rgba(22,25,29,.08)}.nav{flex-direction:row;flex-wrap:wrap}.foot{display:none}main{padding:24px 18px}}
 @media(max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}.event{flex-wrap:wrap}}`;
@@ -264,6 +265,10 @@ export function renderDashboard(d, key, filter = "all", showAll = false) {
     `<div class="item"><span><b>${esc(t.label)}</b><small>${t.since ? `Since ${esc(clock(t.since))}` : "Date unknown"}</small></span>${action("untrust", "Remove", key, "remove", t.key)}</div>`,
     "Nothing always allowed. Assistance asks you every time.");
 
+  const reports = list(d.reports || [], (r) =>
+    `<div class="item"><span><b>${esc(clock(r.time))}</b><small>${r.trigger === "button" ? "Sent from the dashboard. " : ""}${esc(r.note)}</small></span><a class="view" href="/plugins/assistance/reports?key=${k}&amp;id=${esc(r.id)}">View</a></div>`,
+    "No reports saved yet. Your next one arrives at 8 AM.");
+
   const minutes = Number(s.approvalTimeoutMinutes);
 
   return `<!doctype html>
@@ -315,8 +320,8 @@ ${trusted}
 </section>
 
 <section class="panel" id="reports" aria-labelledby="reports-title"><h2 id="reports-title">Daily reports</h2>
-<div class="item"><span><b>Every day, 8:00 AM</b><small>Sent to ${esc(channelNames(s.channels))}</small></span></div>
-<div class="item"><span><b>Want one now?</b><small>Use "Send report now" at the top</small></span></div>
+${reports}
+<div class="item"><span><b>Every day at 8:00 AM</b><small>To ${esc(channelNames(s.channels))}. Want one now? Use "Send report now" at the top.</small></span></div>
 </section>
 
 <section class="panel" style="padding-bottom:12px" aria-labelledby="settings-title"><h2 id="settings-title">Settings</h2>

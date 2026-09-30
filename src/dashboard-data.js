@@ -3,8 +3,9 @@ import { LOG_FILE, ALERTS_FILE, APPROVALS_FILE, USAGE_FILE, PAUSE_FILE } from ".
 import { SETTINGS } from "./settings.js";
 import { isPaused, loadTrusted } from "./approvals.js";
 import { listWaiting } from "./waiting.js";
-import { fromLast24Hours, describe, isScript, blockedReason, isBackground } from "./summarize.js";
 import { timingSummary } from "./timing.js";
+import { listReports, deliveryNote } from "./report.js";
+import { fromLast24Hours, describe, isScript, blockedReason, isBackground } from "./summarize.js";
 
 // Reads a file with one record per line, skipping damaged lines.
 function readLines(file) {
@@ -202,5 +203,6 @@ export function gatherDashboard() {
     trusted: loadTrusted(),
     settings: { ...SETTINGS },
     speed: timingSummary(),
+    reports: listReports(5).map((r) => ({ ...r, note: deliveryNote(r) })),
   };
 }

@@ -5,7 +5,8 @@ import { gatherDashboard } from "./dashboard-data.js";
 import { renderDashboard } from "./dashboard-page.js";
 import { raise } from "./alerts.js";
 import { loadTrusted, untrust } from "./approvals.js";
-import { sendReport } from "./report.js";
+import { sendReport, readReport } from "./report.js";
+import { renderReport } from "./report-page.js";
 import { SETTINGS, applyConfig, refreshFromFile } from "./settings.js";
 import { renderSettings } from "./settings-page.js";
 import { fontFile } from "./fonts.js";
@@ -64,7 +65,7 @@ const BUTTONS = {
     if (Date.now() - lastReportAt < REPORT_GAP_MS) {
       return { status: 429, message: "A report was sent less than a minute ago. Go back and try again shortly." };
     }
-    await sendReport();
+    await sendReport("button");
     lastReportAt = Date.now();
   },
 };
@@ -197,7 +198,22 @@ export async function handleDashboard(req, res) {
     return true;
   }
 
-  // 4. The settings page: viewing it, and saving it.
+  // 4. One saved report, on its own page.
+  if (url.pathname === BASE + "/reports") {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      text(res, 405, "Reports can only be viewed.");
+      return true;
+    }
+    const report = readReport(url.searchParams.get("id"));
+    if (!report) {
+      text(res, 404, "That report isn't saved anymore. Assistance keeps the newest 90.");
+      return true;
+    }
+    send(res, 200, "text/html; charset=utf-8", renderReport(report, dashboardKey()));
+    return true;
+  }
+
+  // 5. The settings page: viewing it, and saving it.
   if (url.pathname === BASE + "/settings") {
     if (req.method === "GET" || req.method === "HEAD") {
       send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey()));
@@ -227,7 +243,7 @@ export async function handleDashboard(req, res) {
     return true;
   }
 
-  // 5. Pressing a button.
+  // 6. Pressing a button.
   const name = url.pathname.slice(BASE.length + 1);
   const button = Object.hasOwn(BUTTONS, name) ? BUTTONS[name] : null;
   if (!button) {
