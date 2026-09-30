@@ -41,29 +41,29 @@ function statusOf(action) {
   return blockedReason(action) ? "blocked" : "failed";
 }
 
-// Your agent's own workspace, where routine work happens.
-const WORKSPACE = /[\\/]\.openclaw[\\/]workspace([\\/]|$)/i;
+// Your agent's own workspace, where routine work happens. Its long path, like
+// C:\Users\you\.openclaw\workspace, becomes just "workspace" everywhere on the page.
+const WORKSPACE_PATH = /(?:[A-Za-z]:)?[^\s"'`<>|]*[\\/]\.openclaw[\\/]workspace(?=[\\/]|$|[\s"'`])/gi;
+const shortenWorkspace = (text) => text.replace(WORKSPACE_PATH, "workspace");
 
-// The exact thing an action touched, in full, and a short version for routine rows.
-// Blocked actions, and anything outside the workspace, always show in full.
+// The exact thing an action touched, shortened for reading. The full version shows on hover.
+// Paths outside the workspace always stay in full, because those are the ones worth noticing.
 function detailsOf(action) {
   const p = action.params || {};
   // Some agents write Windows paths with doubled backslashes. Show them the normal way.
   const full = String(p.command || p.path || p.url || p.target || p.to || "").replace(/\\\\/g, "\\").slice(0, 300);
-  if (!full || action.ok === false) return { detail: full.slice(0, 140), full };
-  if (p.command) return { detail: full.length > 60 ? `${full.slice(0, 57)}...` : full, full };
-  if (p.url) {
+  if (!full) return { detail: "", full };
+  if (p.url && !p.command) {
     try {
       return { detail: new URL(full).hostname, full };
     } catch {
       return { detail: full.slice(0, 60), full };
     }
   }
-  if (p.path && WORKSPACE.test(full)) {
-    const name = full.split(/[\\/]/).filter(Boolean).pop();
-    return { detail: name && !/^workspace$/i.test(name) ? name : "Your agent's workspace", full };
-  }
-  return { detail: full.slice(0, 140), full };
+  const short = shortenWorkspace(full);
+  if (p.path && !p.command && short === "workspace") return { detail: "Your agent's workspace", full };
+  const limit = action.ok === false ? 140 : 70;
+  return { detail: short.length > limit ? `${short.slice(0, limit - 3)}...` : short, full };
 }
 
 // One plain-English line for an action.
