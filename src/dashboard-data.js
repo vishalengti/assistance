@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { LOG_FILE, ALERTS_FILE, APPROVALS_FILE, USAGE_FILE } from "./config.js";
+import { LOG_FILE, ALERTS_FILE, APPROVALS_FILE, USAGE_FILE, PAUSE_FILE } from "./config.js";
 import { SETTINGS } from "./settings.js";
 import { isPaused, loadTrusted } from "./approvals.js";
 import { fromLast24Hours, describe, isScript, blockedReason, isBackground } from "./summarize.js";
@@ -27,39 +27,165 @@ function readJson(file) {
   }
 }
 
+const capital = (text) => String(text || "").charAt(0).toUpperCase() + String(text || "").slice(1);
+
+const BLOCK_WORDS = {
+  denied: "You denied it.",
+  unanswered: "Refused, no answer in time.",
+  noone: "Refused, because nobody was there to approve.",
+  paused: "Blocked while your agent was paused.",
+};
+
 function statusOf(action) {
   if (action.ok !== false) return "done";
   return blockedReason(action) ? "blocked" : "failed";
 }
 
-function previewOf(action) {
+// Your agent's own workspace, where routine work happens.
+const WORKSPACE = /[\\/]\.openclaw[\\/]workspace([\\/]|$)/i;
+
+// The exact thing an action touched, in full, and a short version for routine rows.
+// Blocked actions, and anything outside the workspace, always show in full.
+function detailsOf(action) {
   const p = action.params || {};
-  return String(p.command || p.path || p.url || p.target || p.to || "").slice(0, 140);
+  // Some agents write Windows paths with doubled backslashes. Show them the normal way.
+  const full = String(p.command || p.path || p.url || p.target || p.to || "").replace(/\\\\/g, "\\").slice(0, 300);
+  if (!full || action.ok === false) return { detail: full.slice(0, 140), full };
+  if (p.command) return { detail: full.length > 60 ? `${full.slice(0, 57)}...` : full, full };
+  if (p.url) {
+    try {
+      return { detail: new URL(full).hostname, full };
+    } catch {
+      return { detail: full.slice(0, 60), full };
+    }
+  }
+  if (p.path && WORKSPACE.test(full)) {
+    const name = full.split(/[\\/]/).filter(Boolean).pop();
+    return { detail: name && !/^workspace$/i.test(name) ? name : "Your agent's workspace", full };
+  }
+  return { detail: full.slice(0, 140), full };
 }
+
+// One plain-English line for an action.
+function sentenceOf(action) {
+  const what = capital(describe(action));
+  const status = statusOf(action);
+  if (status === "blocked") return `${what}. ${BLOCK_WORDS[blockedReason(action)]}`;
+  if (status === "failed") return `${what}. It didn't work.`;
+  return what;
+}
+
+// "1 denied by you, 2 while paused", or a calm line when nothing was blocked.
+function blockedNote(blocked) {
+  if (blocked.length === 0) return "Nothing needed stopping";
+  const counts = {};
+  for (const a of blocked) counts[blockedReason(a)] = (counts[blockedReason(a)] || 0) + 1;
+  const words = {
+    denied: "denied by you",
+    unanswered: "with no answer in time",
+    noone: "with nobody there to approve",
+    paused: "while paused",
+  };
+  return Object.entries(counts).map(([why, n]) => `${n} ${words[why]}`).join(", ");
+}
+
+// When the AI request counts start again: midnight in California, shown in your own time.
+function resetTime() {
+  const now = new Date();
+  const pacific = new Date(now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
+  const next = new Date(pacific);
+  next.setHours(24, 0, 0, 0);
+  const reset = new Date(now.getTime() + (next.getTime() - pacific.getTime()));
+  return reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function usageRow(usage) {
+  const limits = SETTINGS.dailyAiRequestLimits || {};
+  const [provider, limit] = Object.entries(limits)[0] || [];
+  if (!provider) return null;
+  const used = Number(usage[provider]?.ok) || 0;
+  const name = capital(provider);
+  return {
+    used,
+    limit: Number(limit) || 0,
+    name,
+    value: String(used),
+    label: `of ${limit} ${name} requests used`,
+    note: used >= limit ? `Backup models are taking over. Resets at ${resetTime()}.` : `Resets at ${resetTime()}.`,
+  };
+}
+
+const VERDICTS = {
+  "allow-once": "Allowed once:",
+  "allow-always": "Always allowed:",
+  deny: "Denied:",
+  timeout: "Refused, no answer:",
+  cancelled: "Refused, nobody could approve:",
+};
 
 // Gathers everything the dashboard shows. It only reads, never changes anything.
 export function gatherDashboard() {
-  const actions = readLines(LOG_FILE);
+  const actions = readLines(LOG_FILE).filter((a) => !isScript(a));
   const alerts = readLines(ALERTS_FILE);
   const today = fromLast24Hours(actions);
-  const usage = readJson(USAGE_FILE);
+  const usageFile = readJson(USAGE_FILE);
   const pacificToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const usage = usageFile.day === pacificToday ? usageFile.providers || {} : {};
+  const blockedToday = today.filter((a) => a.ok === false && blockedReason(a));
+  const channels = (SETTINGS.channels || []).map((c) => (c === "telegram" ? "Telegram" : c));
+
+  const actionRows = actions.slice(-40).map((a) => ({
+    time: a.time,
+    status: statusOf(a),
+    text: sentenceOf(a),
+    ...detailsOf(a),
+    background: isBackground(a),
+  }));
+  // Alerts about your agent, plus quieter notes of what you changed yourself
+  // (pausing, resuming, settings), so your own clicks never look like a warning.
+  const alertRows = alerts.slice(-20).map((x) => ({
+    time: x.time,
+    status: x.kind === "control" ? "you" : "alert",
+    text: `Your agent ${x.message}`,
+    detail: String(x.details || "").slice(0, 140),
+    full: String(x.details || ""),
+    background: false,
+  }));
+
+  let pausedSince = null;
+  try {
+    pausedSince = fs.readFileSync(PAUSE_FILE, "utf8").trim() || null;
+  } catch {
+    // not paused
+  }
 
   return {
     paused: isPaused(),
+    pausedSince,
+    lastActionTime: actions.length ? actions[actions.length - 1].time : null,
     today: {
-      done: today.filter((a) => a.ok !== false && !isScript(a)).length,
-      blocked: today.filter((a) => a.ok === false && blockedReason(a)).length,
+      done: today.filter((a) => a.ok !== false).length,
+      blocked: blockedToday.length,
       alerts: fromLast24Hours(alerts).length,
-      usage: usage.day === pacificToday ? usage.providers || {} : {},
+      usage,
     },
-    timeline: actions
-      .filter((a) => !isScript(a))
-      .slice(-25)
-      .reverse()
-      .map((a) => ({ time: a.time, text: describe(a), status: statusOf(a), background: isBackground(a), detail: previewOf(a) })),
+    ledger: [
+      { value: String(today.filter((a) => a.ok !== false).length), label: "Actions completed", note: "Things your agent finished today" },
+      { value: String(blockedToday.length), label: "Blocked by Assistance", note: blockedNote(blockedToday) },
+      { value: String(fromLast24Hours(alerts).length), label: "Alerts sent", note: channels.length ? `To ${channels.join(" and ")}` : "No channels chosen" },
+      { value: String(today.filter(isBackground).length), label: "While you were away", note: "Actions from background runs, like heartbeats and scheduled tasks" },
+    ],
+    // Shown only when you've set a daily limit for an AI provider.
+    aiUsage: usageRow(usage),
+    timeline: [...actionRows, ...alertRows]
+      .sort((x, y) => Date.parse(y.time) - Date.parse(x.time))
+      .slice(0, 40),
+    decisions: readLines(APPROVALS_FILE).slice(-8).reverse().map((d) => ({
+      time: d.time,
+      verdict: VERDICTS[d.decision] || d.decision,
+      what: d.wants,
+    })),
     alerts: alerts.slice(-10).reverse(),
-    decisions: readLines(APPROVALS_FILE).slice(-10).reverse(),
     trusted: loadTrusted(),
     settings: { ...SETTINGS },
   };

@@ -21,8 +21,10 @@ export const DEFAULTS = {
   repeatWindowMinutes: 10,
   // The same alert isn't sent again within this many minutes
   alertCooldownMinutes: 10,
-  // Daily request limits per AI provider, for the 80% and 100% warnings
-  dailyAiRequestLimits: { google: 20 },
+  // Optional daily request limits per AI provider, for the 80% and 100% warnings.
+  // Empty by default: set one only if your provider has a daily cap, for example
+  //   openclaw config set plugins.entries.assistance.config.dailyAiRequestLimits.google 20
+  dailyAiRequestLimits: {},
 };
 
 // The live settings every part of Assistance reads. Updated in place, so everyone sees changes.

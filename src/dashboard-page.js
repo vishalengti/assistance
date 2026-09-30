@@ -1,3 +1,5 @@
+import { fontFaceCss } from "./fonts.js";
+
 // Turns any text into safe display text, so nothing your agent wrote can run as code.
 export const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -9,127 +11,276 @@ const clock = (iso) => {
   const when = new Date(t);
   const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (when.toDateString() === new Date().toDateString()) return time;
-  return `${when.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
+  return `${when.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
 
-const capital = (text) => {
-  const s = String(text || "");
-  return s.charAt(0).toUpperCase() + s.slice(1);
+// "2 minutes ago", for the status pill at the top.
+const ago = (iso) => {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const minutes = Math.round((Date.now() - t) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  return clock(iso);
 };
+
+const capital = (text) => String(text || "").charAt(0).toUpperCase() + String(text || "").slice(1);
+const channelNames = (list) => (list || []).map((c) => (c === "telegram" ? "Telegram" : c)).join(" and ") || "your channels";
+
+const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
+const SANS = "'Hanken Grotesk', 'Segoe UI', system-ui, sans-serif";
+const MONO = "'Cascadia Code', Consolas, ui-monospace, monospace";
+
+// Small line icons, drawn in the text color.
+const icon = (paths, size = 18, width = 1.8) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICONS = {
+  home: icon('<path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path>'),
+  list: icon('<path d="M8 6h12M8 12h12M8 18h12"></path><circle cx="4" cy="6" r="1"></circle><circle cx="4" cy="12" r="1"></circle><circle cx="4" cy="18" r="1"></circle>'),
+  file: icon('<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path><path d="M14 3v5h5M9 13h7M9 17h5"></path>'),
+  gear: icon('<circle cx="12" cy="12" r="3"></circle><path d="M12 2.5v3M12 18.5v3M4.2 6.2l2.1 2.1M17.7 15.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 17.8l2.1-2.1M17.7 8.3l2.1-2.1"></path>'),
+  lock: icon('<rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path>', 14, 2),
+  blocked: icon('<circle cx="12" cy="12" r="8"></circle><path d="M6.5 17.5l11-11"></path>', 18, 2),
+  alert: icon('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path>', 18, 2),
+  done: icon('<path d="M6 12.5l4 4 8-9"></path>', 18, 2.2),
+  you: icon('<circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"></path>', 18, 2),
+  failed: icon('<circle cx="12" cy="12" r="8"></circle><path d="M12 8v5M12 16h.01"></path>', 18, 2),
+  moon: icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path>', 12, 2),
+};
+const LOGO = `<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#16191D"></rect><path d="M17 8.5l7 2.8v5.2c0 4.4-2.9 8.1-7 9.4-4.1-1.3-7-5-7-9.4v-5.2z" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"></path><path d="M13.8 17.2l2.3 2.3 4.3-4.6" fill="none" stroke="#FFB547" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>`;
+const PAUSE_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1.5" width="3.5" height="11" rx="1" fill="#FFFFFF"></rect><rect x="8.5" y="1.5" width="3.5" height="11" rx="1" fill="#FFFFFF"></rect></svg>`;
+const PLAY_ICON = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8l9 5.2-9 5.2z" fill="#FFFFFF"></path></svg>`;
 
 const STATUS = {
-  done: { label: "Done", color: "#3D8BD9" },
-  blocked: { label: "Blocked", color: "#E0533D" },
-  failed: { label: "Failed", color: "#8A929E" },
+  done: { icon: ICONS.done, bg: "#E8F1FB", color: "#1F5FA8" },
+  blocked: { icon: ICONS.blocked, bg: "#FCEBE6", color: "#C23A1F" },
+  alert: { icon: ICONS.alert, bg: "#FFF3DC", color: "#9A6200" },
+  failed: { icon: ICONS.failed, bg: "#EEF0F3", color: "#4A515C" },
+  you: { icon: ICONS.you, bg: "#EEF0F3", color: "#4A515C" },
 };
 
-const DECISIONS = {
-  "allow-once": "Allowed once",
-  "allow-always": "Always allowed",
-  deny: "Denied",
-  timeout: "Refused, no answer in time",
-  cancelled: "Refused, nobody could approve",
-};
+const FILTERS = [
+  ["all", "All"],
+  ["blocked", "Blocked"],
+  ["alert", "Alerts"],
+  ["background", "While you were away"],
+];
 
-export const CSS = `*{box-sizing:border-box}body{margin:0;background:#E9ECEF;color:#1B1F24;font-family:"Segoe UI",system-ui,sans-serif}
-main{max-width:1100px;margin:0 auto;padding:32px 24px 48px}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
-h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:40px;margin:0}
-h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:26px;margin:0 0 10px}
-.sub{color:#5A6270;font-size:14px;margin-top:4px}
-.status{display:flex;align-items:center;gap:8px;font-weight:600}
-.dot{width:10px;height:10px;border-radius:5px;display:inline-block}
-.paused{background:#000;color:#fff;border-radius:14px;padding:14px 18px;margin-top:20px}
-.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:40px;margin-top:32px}
-@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
-section{margin-bottom:32px}ul{list-style:none;margin:0;padding:0}
-.row{display:grid;grid-template-columns:110px 100px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid #D3D8DE;font-size:15px}
-.time{color:#5A6270;font-variant-numeric:tabular-nums}
-.tag{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
-.tag i{width:8px;height:8px;border-radius:4px;display:inline-block}
-.what small{display:block;color:#5A6270;font-size:12.5px;margin-top:4px;word-break:break-all;font-family:Consolas,monospace}
-.what em{display:inline-block;margin-top:6px;font-style:normal;font-size:12px;background:#DCE0E5;color:#3A3F47;border-radius:10px;padding:2px 8px}
-.stat{display:flex;gap:14px;align-items:baseline;padding:12px 0;border-top:1px solid #D3D8DE}
-.stat b{font-family:Georgia,serif;font-weight:400;font-size:36px;min-width:52px}
-.item{padding:10px 0;border-top:1px solid #D3D8DE;font-size:14.5px}
-.item span{display:block;color:#5A6270;font-size:13px;margin-top:2px}
-.empty{padding:12px 0;border-top:1px solid #D3D8DE;color:#5A6270}
-.controls{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.controls form{margin:0}
-button{font:inherit;font-weight:600;border:0;border-radius:20px;padding:9px 18px;cursor:pointer}
-.pause{background:#1B1F24;color:#fff}
-.resume{background:#3D8BD9;color:#fff}
-.report{background:transparent;color:#1B1F24;border:1px solid #1B1F24}
-.trusted{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.trusted form{margin:0;flex:none}
-.untrust{background:transparent;color:#E0533D;border:1px solid #E0533D;padding:5px 12px;font-size:13px}
-.link{color:#1B1F24;font-weight:600}
-footer{margin-top:24px;padding-top:16px;border-top:1px solid #D3D8DE;color:#5A6270;font-size:13px}`;
+const SHORT = 8; // timeline rows on the overview; "See the full timeline" shows the rest
+
+// Shared by the dashboard and the settings page.
+export const CSS = `${fontFaceCss()}
+*{box-sizing:border-box}
+body{margin:0;background:#EEF0F2;color:#16191D;font-family:${SANS}}
+main{max-width:1440px;margin:0 auto;padding:36px 48px 48px;display:flex;flex-direction:column;gap:28px}
+header{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+h1{margin:0;font-family:${SERIF};font-weight:400;font-size:44px;line-height:1;color:#16191D}
+h2{margin:0;font-family:${SERIF};font-weight:400;font-size:28px;line-height:1.1}
+.sub{font-size:14px;color:#5A6270;margin-top:6px}
+a{color:#1F5FA8;text-decoration:none}a:hover{color:#123E70;text-decoration:underline}
+.link{color:#1F5FA8;font-weight:600}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #1F5FA8;outline-offset:3px}
+form{margin:0}
+footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;color:#5A6270}
+.shell{display:flex;min-height:100vh}
+.side{width:248px;flex-shrink:0;padding:32px 20px;border-right:1px solid rgba(22,25,29,.08);display:flex;flex-direction:column;gap:36px}
+.brand{display:flex;align-items:center;gap:12px;padding:0 12px;font-family:${SERIF};font-size:27px;line-height:1}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;color:#4A515C;font-size:15px;font-weight:500;text-decoration:none}
+.nav a:hover{background:rgba(255,255,255,.6);color:#16191D}
+.nav a[aria-current]{background:#fff;color:#16191D;font-weight:600;box-shadow:0 1px 2px rgba(22,25,29,.06)}
+.foot{margin-top:auto;padding:16px 12px 0;border-top:1px solid rgba(22,25,29,.08);display:flex;flex-direction:column;gap:6px;font-size:13px;color:#5A6270}
+.foot span{display:flex;align-items:center;gap:8px}
+.shell main{flex:1 1 0;min-width:0;margin:0}
+.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.state{display:flex;align-items:center;gap:10px;height:48px;padding:0 18px;border-radius:24px;background:#fff;box-shadow:0 1px 2px rgba(22,25,29,.06)}
+.state i{width:9px;height:9px;border-radius:5px;flex-shrink:0}
+.state span{display:flex;flex-direction:column;gap:1px}
+.state b{font-size:14.5px;font-weight:600}.state small{font-size:12.5px;color:#5A6270}
+.pill{height:48px;padding:0 22px;border-radius:24px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px}
+.ghost{border:1.5px solid rgba(22,25,29,.18);background:transparent;color:#16191D}
+.dark{border:0;background:#16191D;color:#fff}
+.blue{border:0;background:#2F7FD1;color:#fff}
+.banner{background:#16191D;color:#fff;border-radius:20px;padding:18px 24px;display:flex;align-items:center;gap:14px;font-size:15.5px}
+.banner i{width:10px;height:10px;border-radius:5px;background:#FF8A73;flex-shrink:0}
+.calm{background:#fff;border-radius:24px;padding:22px 28px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
+.calm small{font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5A6270}
+.calm b{font-size:17px;font-weight:600}.calm span{font-size:14.5px;line-height:1.5;color:#5A6270;max-width:720px}
+.today{display:flex;flex-direction:column;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card{background:#fff;border-radius:20px;padding:20px 22px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
+.card .label{font-size:14px;color:#4A515C}
+.card .num{font-family:${SERIF};font-size:52px;line-height:1;font-variant-numeric:lining-nums}
+.card .num small{font-family:${SANS};font-size:15px;color:#5A6270;margin-left:6px}
+.bar{height:6px;border-radius:3px;background:#E4E7EB;overflow:hidden}.bar i{display:block;height:100%;border-radius:3px;background:#2F7FD1}
+.bar.full i{background:#C23A1F}
+.link-card{color:inherit;text-decoration:none}.link-card:hover{text-decoration:none;box-shadow:0 0 0 1.5px #1F5FA8}
+.ai{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:#fff;border-radius:16px;padding:12px 20px;font-size:14px;color:#4A515C;box-shadow:0 1px 2px rgba(22,25,29,.05)}
+.ai b{color:#16191D;font-weight:600}.ai .bar{flex:1 1 160px;max-width:320px}
+.cols{display:flex;gap:28px;align-items:flex-start}
+.panel{background:#fff;border-radius:24px;box-shadow:0 1px 2px rgba(22,25,29,.05)}
+.timeline{flex:1.7 1 0;min-width:0;padding:24px 28px 12px;display:flex;flex-direction:column}
+.side-panels{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:20px}
+.side-panels .panel{padding:22px 24px 10px;display:flex;flex-direction:column}
+.side-panels h2{font-size:26px;margin-bottom:12px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:14px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:22px;background:#F1F3F5;flex-wrap:wrap}
+.seg a{height:36px;padding:0 14px;display:flex;align-items:center;border-radius:18px;color:#4A515C;font-size:13.5px;font-weight:500;text-decoration:none}
+.seg a[aria-current]{background:#fff;color:#16191D;font-weight:600;box-shadow:0 1px 2px rgba(22,25,29,.08)}
+.event{display:flex;gap:16px;padding:16px 0;border-top:1px solid #EDEFF2}
+.dotted{width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.what{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:5px}
+.what b{font-size:15.5px;font-weight:600;line-height:1.35}
+.what code{font-family:${MONO};font-size:12.5px;color:#5A6270;word-break:break-all}
+.away{align-self:flex-start;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;background:#EEF0F3;color:#3A4049;font-size:12.5px;font-weight:500}
+.when{font-size:13.5px;color:#5A6270;font-variant-numeric:tabular-nums;flex-shrink:0}
+.more{align-self:center;height:44px;display:flex;align-items:center;font-size:14.5px;font-weight:600}
+.item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #EDEFF2}
+.item>span:first-child{display:flex;flex-direction:column;gap:3px;min-width:0}
+.item b{font-size:14.5px;font-weight:600;word-break:break-word}.item small{font-size:13px;color:#5A6270}
+.item .when{font-size:13px;align-self:flex-start}
+.count{font-family:${SANS};font-size:13px;color:#5A6270}
+.remove{height:36px;padding:0 14px;border-radius:18px;border:1.5px solid #E3B3A6;background:transparent;color:#B23519;font-size:13.5px;font-weight:600;flex-shrink:0}
+.none{padding:14px 0;border-top:1px solid #EDEFF2;font-size:14px;color:#5A6270}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;padding-bottom:4px}
+.facts span{display:flex;flex-direction:column;gap:3px}
+.facts small{font-size:12.5px;color:#5A6270}.facts b{font-size:14.5px;font-weight:600}
+.change{height:44px;display:flex;align-items:center;font-size:14.5px;font-weight:600}
+@media(max-width:1100px){.cols{flex-direction:column}.timeline,.side-panels{width:100%}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.shell{flex-direction:column}.side{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:16px;padding:16px 20px;border-right:0;border-bottom:1px solid rgba(22,25,29,.08)}.nav{flex-direction:row;flex-wrap:wrap}.foot{display:none}main{padding:24px 18px}}
+@media(max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}.event{flex-wrap:wrap}}`;
 
 function list(items, render, emptyText) {
-  return items.length ? items.map(render).join("") : `<li class="empty">${emptyText}</li>`;
+  return items.length ? items.map(render).join("") : `<div class="none">${emptyText}</div>`;
 }
 
-// One button, as a tiny form. No scripts needed.
-function button(name, label, key, item) {
+// A button that is really a tiny form, so it works with no scripts at all.
+function action(name, label, key, cls, item) {
   const extra = item ? `&item=${encodeURIComponent(item)}` : "";
-  return `<form method="post" action="/plugins/assistance/${name}?key=${esc(key)}${esc(extra)}"><button class="${name}" type="submit">${label}</button></form>`;
+  return `<form method="post" action="/plugins/assistance/${name}?key=${esc(key)}${esc(extra)}"><button class="${cls}" type="submit">${label}</button></form>`;
 }
+
+const ASK_NAMES = { high: "High risk only", medium: "Medium and high risk", off: "Off" };
 
 // Builds the whole dashboard page from the gathered data.
-export function renderDashboard(d, key) {
+export function renderDashboard(d, key, filter = "all", showAll = false) {
   const s = d.settings;
-  const limits = s.dailyAiRequestLimits || {};
+  const k = esc(key);
+  const home = `/plugins/assistance?key=${k}`;
+  const pick = FILTERS.some(([id]) => id === filter) ? filter : "all";
+  const [done, blocked, alerts, away] = d.ledger;
 
-  const timeline = list(d.timeline, (a) => {
-    const st = STATUS[a.status] || STATUS.done;
-    return `<li class="row"><span class="time">${esc(clock(a.time))}</span><span class="tag"><i style="background:${st.color}"></i>${st.label}</span><span class="what">${esc(capital(a.text))}${a.detail ? `<small>${esc(a.detail)}</small>` : ""}${a.background ? "<em>While you were away</em>" : ""}</span></li>`;
-  }, "Nothing yet. Actions appear here as your agent works.");
+  const state = d.paused
+    ? `<div class="state"><i style="background:#D9482B"></i><span><b>Agent paused</b><small>${d.pausedSince ? `Since ${esc(clock(d.pausedSince))}` : "Every action is blocked"}</small></span></div>`
+    : `<div class="state"><i style="background:#2F7FD1;box-shadow:0 0 0 4px rgba(47,127,209,.16)"></i><span><b>Watching your agent</b><small>${d.lastActionTime ? `Last action ${esc(ago(d.lastActionTime))}` : "No actions yet"}</small></span></div>`;
 
-  const usage = list(Object.entries(d.today.usage), ([provider, u]) =>
-    `<li class="item">${esc(provider)}: ${Number(u.ok) || 0} completed${limits[provider] ? ` of ${Number(limits[provider])}` : ""}<span>${Number(u.failed) || 0} failed</span></li>`,
-    "No AI requests counted yet today.");
+  const pauseButton = d.paused
+    ? action("resume", `${PLAY_ICON}<span>Resume agent</span>`, key, "pill blue")
+    : action("pause", `${PAUSE_ICON}<span>Pause agent</span>`, key, "pill dark");
 
-  const decisions = list(d.decisions, (x) =>
-    `<li class="item">${esc(DECISIONS[x.decision] || x.decision)}: ${esc(x.wants)}<span>${esc(clock(x.time))}</span></li>`,
+  const waiting = d.paused
+    ? `<div class="banner" role="status"><i></i><span>Your agent is paused. Every action is blocked until you resume it.</span></div>`
+    : `<section class="calm" aria-labelledby="waiting-title"><small id="waiting-title">Waiting for you</small><b>Nothing is waiting for you</b><span>When your agent wants to do something risky, OpenClaw asks you in your chat, and Assistance alerts you on ${esc(channelNames(s.channels))}.</span></section>`;
+
+  // AI usage appears only when you've set a daily limit for a provider.
+  const ai = d.aiUsage;
+  const aiLine = ai && ai.limit
+    ? `<div class="ai"><span><b>AI requests, ${esc(ai.name)}:</b> ${Number(ai.used) || 0} of ${Number(ai.limit)} used today. ${esc(ai.note)}</span><span class="bar${ai.used >= ai.limit ? " full" : ""}"><i style="width:${Math.min(100, Math.round(((Number(ai.used) || 0) / ai.limit) * 100))}%"></i></span></div>`
+    : "";
+
+  const filters = FILTERS.map(([id, label]) =>
+    `<a href="${home}${id === "all" ? "" : `&filter=${id}`}#timeline"${id === pick ? ' aria-current="true"' : ""}>${label}</a>`).join("");
+
+  const matching = d.timeline.filter((t) => pick === "all" || (pick === "background" ? t.background : t.status === pick));
+  const rows = showAll ? matching : matching.slice(0, SHORT);
+  const events = list(rows, (t) => {
+    const st = STATUS[t.status] || STATUS.done;
+    return `<div class="event"><span class="dotted" style="background:${st.bg};color:${st.color}">${st.icon}</span><div class="what"><b>${esc(t.text)}</b>${t.detail ? `<code${t.full && t.full !== t.detail ? ` title="${esc(t.full)}"` : ""}>${esc(t.detail)}</code>` : ""}${t.background ? `<span class="away">${ICONS.moon}While you were away</span>` : ""}</div><span class="when">${esc(clock(t.time))}</span></div>`;
+  }, pick === "all" ? "Nothing yet. Actions appear here as your agent works." : "Nothing here yet.");
+  const moreLink = !showAll && matching.length > SHORT
+    ? `<a class="more" href="${home}${pick === "all" ? "" : `&filter=${pick}`}&all=1#timeline">See the full timeline</a>`
+    : "";
+
+  const decisions = list(d.decisions.slice(0, 5), (x) =>
+    `<div class="item"><span><b>${esc(String(x.verdict).replace(/:$/, ""))}</b><small>${esc(capital(x.what))}</small></span><span class="when">${esc(clock(x.time))}</span></div>`,
     "No decisions yet.");
 
   const trusted = list(d.trusted, (t) =>
-    `<li class="item trusted"><div>${esc(t.label)}<span>${t.since ? "Trusted since " + esc(new Date(t.since).toLocaleString()) : "Date unknown"}</span></div>${button("untrust", "Remove", key, t.key)}</li>`,
-    "Nothing trusted yet.");
+    `<div class="item"><span><b>${esc(t.label)}</b><small>${t.since ? `Since ${esc(clock(t.since))}` : "Date unknown"}</small></span>${action("untrust", "Remove", key, "remove", t.key)}</div>`,
+    "Nothing always allowed. Assistance asks you every time.");
 
-  const alerts = list(d.alerts, (x) =>
-    `<li class="item">Your agent ${esc(x.message)}<span>${esc(clock(x.time))}, ${esc(x.severity)}</span></li>`,
-    "No alerts yet.");
+  const minutes = Number(s.approvalTimeoutMinutes);
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="30"><title>Assistance</title><style>${CSS}</style></head>
-<body><main>
-<header><div><h1>Assistance</h1><div class="sub">The safety layer for your OpenClaw agent</div></div>
-<div class="controls"><div class="status"><span class="dot" style="background:${d.paused ? "#E0533D" : "#3D8BD9"}"></span>${d.paused ? "Agent paused" : "Watching your agent"}</div>
-${button("report", "Send report now", key)}
-${d.paused ? button("resume", "Resume agent", key) : button("pause", "Pause agent", key)}</div></header>
-${d.paused ? '<div class="paused">Your agent is paused. Every action is blocked until you resume it.</div>' : ""}
-<div class="grid">
-<div><section><h2>Timeline</h2><ul>${timeline}</ul></section></div>
-<div>
-<section><h2>Today</h2><ul>
-<li class="stat"><b>${d.today.done}</b><div>Actions completed</div></li>
-<li class="stat"><b>${d.today.blocked}</b><div>Blocked by Assistance</div></li>
-<li class="stat"><b>${d.today.alerts}</b><div>Alerts sent</div></li>
-</ul></section>
-<section><h2>AI usage today</h2><ul>${usage}</ul></section>
-<section><h2>Your decisions</h2><ul>${decisions}</ul></section>
-<section><h2>Trusted actions</h2><ul>${trusted}</ul></section>
-<section><h2>Recent alerts</h2><ul>${alerts}</ul></section>
-<section><h2>Settings</h2><ul>
-<li class="item">Alerts: ${esc(s.mode)}</li>
-<li class="item">Ask first before: ${esc(s.askLevel)} risk actions</li>
-<li class="item">Reach me on: ${esc((s.channels || []).join(", "))}</li>
-<li class="item">Wait for my answer: ${esc(s.approvalTimeoutMinutes)} minutes</li>
-<li class="item"><a class="link" href="/plugins/assistance/settings?key=${esc(key)}">Change settings</a></li>
-</ul></section>
-</div></div>
+<body><div class="shell">
+
+<aside class="side">
+<div class="brand">${LOGO}<span>Assistance</span></div>
+<nav class="nav" aria-label="Main">
+<a href="${home}" aria-current="page">${ICONS.home}<span>Overview</span></a>
+<a href="${home}&all=1#timeline">${ICONS.list}<span>Timeline</span></a>
+<a href="${home}#reports">${ICONS.file}<span>Reports</span></a>
+<a href="/plugins/assistance/settings?key=${k}">${ICONS.gear}<span>Settings</span></a>
+</nav>
+<div class="foot"><span>${ICONS.lock}Private link, this computer only</span><span>Assistance 0.1.0</span></div>
+</aside>
+
+<main>
+<header>
+<div><h1>Overview</h1><div class="sub">${esc(new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))}</div></div>
+<div class="actions">${state}${action("report", "Send report now", key, "pill ghost")}${pauseButton}</div>
+</header>
+
+${waiting}
+
+<section class="today" aria-labelledby="today-title">
+<h2 id="today-title">Today</h2>
+<div class="cards">
+<div class="card" title="${esc(done.note)}"><span class="label">Actions completed</span><span class="num">${esc(done.value)}</span></div>
+<div class="card" title="${esc(blocked.note)}"><span class="label">Blocked by Assistance</span><span class="num" style="color:#C23A1F">${esc(blocked.value)}</span></div>
+<div class="card" title="${esc(alerts.note)}"><span class="label">Alerts sent</span><span class="num">${esc(alerts.value)}</span></div>
+<a class="card link-card" href="${home}&filter=background#timeline" title="${esc(away.note)}"><span class="label">While you were away</span><span class="num">${esc(away.value)}</span></a>
+</div>
+${aiLine}
+</section>
+
+<div class="cols">
+<section class="panel timeline" id="timeline" aria-labelledby="timeline-title">
+<div class="top"><h2 id="timeline-title">Timeline</h2><nav class="seg" aria-label="Filter the timeline">${filters}</nav></div>
+${events}
+${moreLink}
+</section>
+
+<div class="side-panels">
+<section class="panel" aria-labelledby="decisions-title"><h2 id="decisions-title">Your decisions</h2>${decisions}</section>
+
+<section class="panel" aria-labelledby="trusted-title">
+<div class="top" style="padding:0;align-items:baseline"><h2 id="trusted-title">Always allowed</h2><span class="count">${d.trusted.length} action${d.trusted.length === 1 ? "" : "s"}</span></div>
+${trusted}
+</section>
+
+<section class="panel" id="reports" aria-labelledby="reports-title"><h2 id="reports-title">Daily reports</h2>
+<div class="item"><span><b>Every day, 8:00 AM</b><small>Sent to ${esc(channelNames(s.channels))}</small></span></div>
+<div class="item"><span><b>Want one now?</b><small>Use "Send report now" at the top</small></span></div>
+</section>
+
+<section class="panel" style="padding-bottom:12px" aria-labelledby="settings-title"><h2 id="settings-title">Settings</h2>
+<div class="facts">
+<span><small>Alerts</small><b>${esc(capital(s.mode))}</b></span>
+<span><small>Ask me first</small><b>${esc(ASK_NAMES[s.askLevel] || s.askLevel)}</b></span>
+<span><small>Reach me on</small><b>${esc(capital(channelNames(s.channels).replace(" and ", ", ")))}</b></span>
+<span><small>Wait for my answer</small><b>${esc(minutes)} minute${minutes === 1 ? "" : "s"}</b></span>
+</div>
+<a class="change" href="/plugins/assistance/settings?key=${k}">Change settings</a>
+</section>
+</div>
+</div>
+
 <footer>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings. This page refreshes every 30 seconds.</footer>
-</main></body></html>`;
+</main>
+</div></body></html>`;
 }

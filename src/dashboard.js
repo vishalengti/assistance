@@ -8,6 +8,7 @@ import { loadTrusted, untrust } from "./approvals.js";
 import { sendReport } from "./report.js";
 import { SETTINGS, applyConfig, refreshFromFile } from "./settings.js";
 import { renderSettings } from "./settings-page.js";
+import { fontFile } from "./fonts.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const BASE = "/plugins/assistance";
@@ -24,7 +25,7 @@ function send(res, status, type, body) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   res.end(body);
 }
 
@@ -163,6 +164,21 @@ export async function handleDashboard(req, res) {
     text(res, 403, "Assistance's dashboard only opens on this computer.");
     return true;
   }
+  // The dashboard's fonts. Only the few named font files, nothing else, so no key is needed.
+  if (url.pathname.startsWith(BASE + "/fonts/")) {
+    const file = fontFile(url.pathname.slice(BASE.length + 7));
+    if (!file || (req.method !== "GET" && req.method !== "HEAD")) {
+      text(res, 404, "Not found.");
+      return true;
+    }
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "font/woff2");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.end(req.method === "HEAD" ? undefined : fs.readFileSync(file));
+    return true;
+  }
+
   // 2. Only with your private key.
   if (!keyMatches(url.searchParams.get("key"))) {
     text(res, 401, "Open your dashboard with: node scripts/dashboard-link.js");
@@ -177,7 +193,7 @@ export async function handleDashboard(req, res) {
       text(res, 405, "Use the buttons on the dashboard.");
       return true;
     }
-    send(res, 200, "text/html; charset=utf-8", renderDashboard(gatherDashboard(), dashboardKey()));
+    send(res, 200, "text/html; charset=utf-8", renderDashboard(gatherDashboard(), dashboardKey(), url.searchParams.get("filter"), url.searchParams.get("all") === "1"));
     return true;
   }
 
