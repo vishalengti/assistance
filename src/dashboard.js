@@ -5,16 +5,19 @@ import { gatherDashboard } from "./dashboard-data.js";
 import { renderDashboard } from "./dashboard-page.js";
 import { raise } from "./alerts.js";
 import { loadTrusted, untrust } from "./approvals.js";
-import { sendReport, readReport } from "./report.js";
+import { sendReport, readReport, listReports } from "./report.js";
 import { renderReport } from "./report-page.js";
 import { SETTINGS, applyConfig, refreshFromFile } from "./settings.js";
 import { renderSettings } from "./settings-page.js";
 import { fontFile } from "./fonts.js";
+import { APPS, checkTarget, connectedApps, sendViaApp, reachNames } from "./channels.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const BASE = "/plugins/assistance";
 const REPORT_GAP_MS = 60 * 1000;
 let lastReportAt = 0;
+const TEST_GAP_MS = 10 * 1000;
+let lastTestAt = 0;
 const MAX_FORM_BYTES = 4096;
 
 // OpenClaw's official way for a plugin to save config. Handed over when the plugin starts.
@@ -90,21 +93,50 @@ function readForm(req) {
 const NAMES = {
   mode: "Alerts",
   askLevel: "Ask me first",
-  channels: "Reach me on",
-  approvalTimeoutMinutes: "Wait for my answer (minutes)",
+  channels: "Assistance's own Telegram and email",
+  apps: "Chat apps",
+  approvalTimeoutMinutes: "Response time (minutes)",
 };
+
+// The chat apps from the form. Apps not shown on the page (not connected right now) keep what was saved.
+function appsFromForm(form) {
+  const apps = [];
+  for (const id of Object.keys(APPS)) {
+    if (!form.has(`app_${id}_to`)) {
+      const kept = (SETTINGS.apps || []).find((a) => a.channel === id);
+      if (kept) apps.push(kept);
+      continue;
+    }
+    const target = String(form.get(`app_${id}_to`) || "").trim();
+    if (target) apps.push({ channel: id, target, on: form.get(`app_${id}_on`) === "yes" });
+  }
+  return apps;
+}
+
+// How a setting reads in the alert about a change.
+function describeSetting(name, value) {
+  if (name === "apps") return reachNames({ apps: value }).join(", ") || "none";
+  if (name === "channels") return value.join(", ") || "none";
+  return String(value);
+}
 
 // Checks every submitted value against the allowed choices. Returns the new settings, or a problem.
 function checkSettingsForm(form) {
   const mode = form.get("mode");
   const askLevel = form.get("askLevel");
   const channels = [...new Set(form.getAll("channels"))];
+  const apps = appsFromForm(form);
   const minutes = Number(form.get("approvalTimeoutMinutes"));
 
   if (!["relaxed", "balanced", "strict"].includes(mode)) return { problem: "Please choose an alert level." };
   if (!["high", "medium", "off"].includes(askLevel)) return { problem: "Please choose when to be asked first." };
-  if (channels.length === 0 || channels.some((c) => !["telegram", "email"].includes(c))) {
-    return { problem: "Please pick at least one way to reach you: Telegram or email." };
+  if (channels.some((c) => !["telegram", "email"].includes(c))) return { problem: "That isn't a place Assistance can send to." };
+  for (const app of apps) {
+    const problem = checkTarget(app.channel, app.target);
+    if (problem) return { problem };
+  }
+  if (channels.length === 0 && !apps.some((a) => a.on)) {
+    return { problem: "Please keep at least one place switched on, so Assistance can always reach you." };
   }
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
     return { problem: "The waiting time must be a whole number of minutes, from 1 to 60." };
@@ -112,12 +144,12 @@ function checkSettingsForm(form) {
   if (askLevel === "off" && SETTINGS.askLevel !== "off" && form.get("confirmOff") !== "yes") {
     return { problem: "To turn \"Ask me first\" off, tick the box confirming you understand the risk." };
   }
-  return { next: { mode, askLevel, channels, approvalTimeoutMinutes: minutes } };
+  return { next: { mode, askLevel, channels, apps, approvalTimeoutMinutes: minutes } };
 }
 
 // Saves new settings into OpenClaw's config, applies them right away, and tells you what changed.
 async function saveSettings(next) {
-  const changes = Object.keys(next).filter((name) => String(SETTINGS[name]) !== String(next[name]));
+  const changes = Object.keys(next).filter((name) => JSON.stringify(SETTINGS[name]) !== JSON.stringify(next[name]));
   if (changes.length === 0) return;
   if (!saveOpenClawConfig) {
     throw new Error("this OpenClaw version doesn't let plugins save settings");
@@ -142,7 +174,7 @@ async function saveSettings(next) {
     kind: "control",
     severity: "high",
     message: "had its Assistance settings changed on the dashboard",
-    details: changes.map((name) => `${NAMES[name]}: ${SETTINGS[name]} to ${next[name]}`).join("; "),
+    details: changes.map((name) => `${NAMES[name]}: ${describeSetting(name, SETTINGS[name])} to ${describeSetting(name, next[name])}`).join("; "),
   });
   applyConfig({ ...SETTINGS, ...next });
 }
@@ -209,14 +241,14 @@ export async function handleDashboard(req, res) {
       text(res, 404, "That report isn't saved anymore. Assistance keeps the newest 90.");
       return true;
     }
-    send(res, 200, "text/html; charset=utf-8", renderReport(report, dashboardKey()));
+    send(res, 200, "text/html; charset=utf-8", renderReport(report, dashboardKey(), listReports(8)));
     return true;
   }
 
   // 5. The settings page: viewing it, and saving it.
   if (url.pathname === BASE + "/settings") {
     if (req.method === "GET" || req.method === "HEAD") {
-      send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey()));
+      send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey(), { connected: await connectedApps() }));
       return true;
     }
     if (req.method !== "POST") {
@@ -243,7 +275,45 @@ export async function handleDashboard(req, res) {
     return true;
   }
 
-  // 6. Pressing a button.
+  // 6. "Send test" on the Settings page: sends one test message to the address typed in the box,
+  // then shows the page again with everything you typed still in place.
+  if (url.pathname === BASE + "/test-app") {
+    if (req.method !== "POST" || req.headers["sec-fetch-site"] !== "same-origin") {
+      text(res, 403, "Tests can only be sent from the Settings page.");
+      return true;
+    }
+    const form = await readForm(req);
+    const id = url.searchParams.get("app");
+    const draft = {
+      ...SETTINGS,
+      mode: form.get("mode") || SETTINGS.mode,
+      askLevel: form.get("askLevel") || SETTINGS.askLevel,
+      channels: form.getAll("channels"),
+      apps: appsFromForm(form),
+      approvalTimeoutMinutes: form.get("approvalTimeoutMinutes") || SETTINGS.approvalTimeoutMinutes,
+    };
+    const target = String(form.get(`app_${id}_to`) || "").trim();
+    let notice;
+    if (!Object.hasOwn(APPS, String(id))) {
+      notice = { ok: false, text: "That app isn't one Assistance can send to." };
+    } else if (checkTarget(id, target)) {
+      notice = { ok: false, text: checkTarget(id, target) };
+    } else if (Date.now() - lastTestAt < TEST_GAP_MS) {
+      notice = { ok: false, text: "Please wait a few seconds between tests." };
+    } else {
+      lastTestAt = Date.now();
+      try {
+        await sendViaApp(id, target, "Test from Assistance. If you can read this, your alerts and reports will reach you here.");
+        notice = { ok: true, text: `Test sent to ${APPS[id].name}. If it arrived, switch it on and press Save settings.` };
+      } catch (err) {
+        notice = { ok: false, text: `${APPS[id].name} couldn't send the test: ${err?.message || "unknown error"}` };
+      }
+    }
+    send(res, 200, "text/html; charset=utf-8", renderSettings(draft, dashboardKey(), { connected: await connectedApps(), notice }));
+    return true;
+  }
+
+  // 7. Pressing a button.
   const name = url.pathname.slice(BASE.length + 1);
   const button = Object.hasOwn(BUTTONS, name) ? BUTTONS[name] : null;
   if (!button) {

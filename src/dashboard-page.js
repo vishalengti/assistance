@@ -1,4 +1,5 @@
 import { fontFaceCss } from "./fonts.js";
+import { reachNames } from "./channels.js";
 
 // Turns any text into safe display text, so nothing your agent wrote can run as code.
 export const esc = (value) =>
@@ -26,8 +27,27 @@ const ago = (iso) => {
   return clock(iso);
 };
 
+// "Today, 8:00 AM", "Yesterday, 8:00 AM", or "Sep 28, 8:00 AM".
+export const dayAndTime = (iso) => {
+  const when = new Date(iso);
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86400000);
+  if (when.toDateString() === today.toDateString()) return `Today, ${time}`;
+  if (when.toDateString() === yesterday.toDateString()) return `Yesterday, ${time}`;
+  return `${when.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+};
+
+// When the next morning report arrives.
+const nextReport = () => (new Date().getHours() < 8 ? "today at 8:00 AM" : "tomorrow at 8:00 AM");
+
 const capital = (text) => String(text || "").charAt(0).toUpperCase() + String(text || "").slice(1);
-const channelNames = (list) => (list || []).map((c) => (c === "telegram" ? "Telegram" : c)).join(" and ") || "your channels";
+// "WhatsApp, Telegram and email": everywhere Assistance currently reaches you.
+const reachText = (s) => {
+  const names = reachNames(s);
+  if (names.length === 0) return "nowhere yet";
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
 
 const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif";
 const SANS = "'Hanken Grotesk', 'Segoe UI', system-ui, sans-serif";
@@ -70,7 +90,7 @@ const FILTERS = [
 
 const SHORT = 8; // timeline rows on the overview; "See the full timeline" shows the rest
 
-// Shared by the dashboard and the settings page.
+// Shared by every Assistance page.
 export const CSS = `${fontFaceCss()}
 *{box-sizing:border-box}
 body{margin:0;background:#EEF0F2;color:#16191D;font-family:${SANS}}
@@ -168,6 +188,17 @@ footer{padding-top:16px;border-top:1px solid rgba(22,25,29,.1);font-size:13px;li
 .facts small{font-size:12.5px;color:#5A6270}.facts b{font-size:14.5px;font-weight:600}
 .change{height:44px;display:flex;align-items:center;font-size:14.5px;font-weight:600}
 .view{height:44px;display:flex;align-items:center;padding:0 4px;font-size:14px;font-weight:600;flex-shrink:0}
+.next{margin:0;padding:12px 0 4px;border-top:1px solid #EDEFF2;font-size:13.5px;color:#5A6270}
+.page-grid{display:flex;gap:28px;align-items:flex-start}
+.page-main{flex:1.7 1 0;min-width:0;display:flex;flex-direction:column;gap:20px}
+.page-side{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:20px}
+.block{background:#fff;border-radius:24px;padding:24px 28px;box-shadow:0 1px 2px rgba(22,25,29,.05);display:flex;flex-direction:column;gap:14px}
+.block h2{font-size:26px}
+.block .hint{margin:0;font-size:14px;line-height:1.5;color:#5A6270}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:15px;background:#fff;box-shadow:0 1px 2px rgba(22,25,29,.06);font-size:13px;font-weight:600;color:#3A4049}
+.chip i{width:7px;height:7px;border-radius:4px}
+@media(max-width:1100px){.page-grid{flex-direction:column}.page-main,.page-side{width:100%}}
 @media(max-width:1100px){.cols{flex-direction:column}.timeline,.side-panels{width:100%}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:860px){.shell{flex-direction:column}.side{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:16px;padding:16px 20px;border-right:0;border-bottom:1px solid rgba(22,25,29,.08)}.nav{flex-direction:row;flex-wrap:wrap}.foot{display:none}main{padding:24px 18px}}
 @media(max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}.event{flex-wrap:wrap}}`;
@@ -222,6 +253,31 @@ function speedNote(speed) {
   return `Speed: Assistance adds ${ms} to each action, measured over the last ${speed.count} actions. ${tail}`;
 }
 
+// The frame every Assistance page shares: sidebar, then the page itself.
+export function pageShell({ key, active, title, body, refresh, css = "" }) {
+  const k = esc(key);
+  const home = `/plugins/assistance?key=${k}`;
+  const link = (id, href, iconHtml, label) =>
+    `<a href="${href}"${active === id ? ' aria-current="page"' : ""}>${iconHtml}<span>${label}</span></a>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh ? `<meta http-equiv="refresh" content="${refresh}">` : ""}<title>${esc(title)}</title><style>${CSS}${css}</style></head>
+<body><div class="shell">
+<aside class="side">
+<div class="brand">${LOGO}<span>Assistance</span></div>
+<nav class="nav" aria-label="Main">
+${link("overview", home, ICONS.home, "Overview")}
+${link("timeline", `${home}&all=1#timeline`, ICONS.list, "Timeline")}
+${link("reports", `${home}#reports`, ICONS.file, "Reports")}
+${link("settings", `/plugins/assistance/settings?key=${k}`, ICONS.gear, "Settings")}
+</nav>
+<div class="foot"><span>${ICONS.lock}Private link, this computer only</span><span>Assistance 0.1.0</span></div>
+</aside>
+<main>
+${body}
+</main>
+</div></body></html>`;
+}
+
 // Builds the whole dashboard page from the gathered data.
 export function renderDashboard(d, key, filter = "all", showAll = false) {
   const s = d.settings;
@@ -242,7 +298,7 @@ export function renderDashboard(d, key, filter = "all", showAll = false) {
     ? `<div class="banner" role="status"><i></i><span>Your agent is paused. Every action is blocked until you resume it.</span></div>`
     : d.waiting && d.waiting.length
       ? waitingCard(d.waiting, key)
-      : `<section class="calm" aria-labelledby="waiting-title"><small id="waiting-title">Waiting for you</small><b>Nothing is waiting for you</b><span>When your agent wants to do something risky, it waits for your answer in OpenClaw, and Assistance alerts you on ${esc(channelNames(s.channels))}.</span></section>`;
+      : `<section class="calm" aria-labelledby="waiting-title"><small id="waiting-title">Waiting for you</small><b>Nothing is waiting for you</b><span>When your agent wants to do something risky, it waits for your answer in OpenClaw, and Assistance alerts you on ${esc(reachText(s))}.</span></section>`;
 
   const filters = FILTERS.map(([id, label]) =>
     `<a href="${home}${id === "all" ? "" : `&filter=${id}`}#timeline"${id === pick ? ' aria-current="true"' : ""}>${label}</a>`).join("");
@@ -266,28 +322,12 @@ export function renderDashboard(d, key, filter = "all", showAll = false) {
     "Nothing always allowed. Assistance asks you every time.");
 
   const reports = list(d.reports || [], (r) =>
-    `<div class="item"><span><b>${esc(clock(r.time))}</b><small>${r.trigger === "button" ? "Sent from the dashboard. " : ""}${esc(r.note)}</small></span><a class="view" href="/plugins/assistance/reports?key=${k}&amp;id=${esc(r.id)}">View</a></div>`,
-    "No reports saved yet. Your next one arrives at 8 AM.");
+    `<div class="item"><span><b>${esc(dayAndTime(r.time))}</b><small>${r.trigger === "button" ? "Sent from the dashboard" : "Morning report"}${r.delivered && r.delivered.length ? "" : ", couldn't be delivered"}</small></span><a class="view" href="/plugins/assistance/reports?key=${k}&amp;id=${esc(r.id)}">View</a></div>`,
+    "No reports saved yet.");
 
   const minutes = Number(s.approvalTimeoutMinutes);
 
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${!d.paused && d.waiting && d.waiting.length ? 3 : 30}"><title>Assistance</title><style>${CSS}</style></head>
-<body><div class="shell">
-
-<aside class="side">
-<div class="brand">${LOGO}<span>Assistance</span></div>
-<nav class="nav" aria-label="Main">
-<a href="${home}" aria-current="page">${ICONS.home}<span>Overview</span></a>
-<a href="${home}&all=1#timeline">${ICONS.list}<span>Timeline</span></a>
-<a href="${home}#reports">${ICONS.file}<span>Reports</span></a>
-<a href="/plugins/assistance/settings?key=${k}">${ICONS.gear}<span>Settings</span></a>
-</nav>
-<div class="foot"><span>${ICONS.lock}Private link, this computer only</span><span>Assistance 0.1.0</span></div>
-</aside>
-
-<main>
-<header>
+  const body = `<header>
 <div><h1>Overview</h1><div class="sub">${esc(new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))}</div></div>
 <div class="actions">${state}${action("report", "Send report now", key, "pill ghost")}${pauseButton}</div>
 </header>
@@ -321,14 +361,14 @@ ${trusted}
 
 <section class="panel" id="reports" aria-labelledby="reports-title"><h2 id="reports-title">Daily reports</h2>
 ${reports}
-<div class="item"><span><b>Every day at 8:00 AM</b><small>To ${esc(channelNames(s.channels))}. Want one now? Use "Send report now" at the top.</small></span></div>
+<p class="next">Next report: ${esc(nextReport())}</p>
 </section>
 
 <section class="panel" style="padding-bottom:12px" aria-labelledby="settings-title"><h2 id="settings-title">Settings</h2>
 <div class="facts">
 <span><small>Alerts</small><b>${esc(capital(s.mode))}</b></span>
 <span><small>Ask me first</small><b>${esc(ASK_NAMES[s.askLevel] || s.askLevel)}</b></span>
-<span><small>Reach me on</small><b>${esc(capital(channelNames(s.channels).replace(" and ", ", ")))}</b></span>
+<span><small>Reach me on</small><b>${esc(capital(reachNames(s).join(", ") || "Nowhere yet"))}</b></span>
 <span><small>Wait for my answer</small><b>${esc(minutes)} minute${minutes === 1 ? "" : "s"}</b></span>
 </div>
 <a class="change" href="/plugins/assistance/settings?key=${k}">Change settings</a>
@@ -336,7 +376,13 @@ ${reports}
 </div>
 </div>
 
-<footer><span>${speedNote(d.speed)}</span><span>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings.</span></footer>
-</main>
-</div></body></html>`;
+<footer><span>${speedNote(d.speed)}</span><span>Your full log stays on this computer. Alerts and daily reports go only to the channels in your settings.</span></footer>`;
+
+  return pageShell({
+    key,
+    active: showAll ? "timeline" : "overview",
+    title: "Assistance",
+    body,
+    refresh: !d.paused && d.waiting && d.waiting.length ? 3 : 30,
+  });
 }

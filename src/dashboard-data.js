@@ -5,6 +5,7 @@ import { isPaused, loadTrusted } from "./approvals.js";
 import { listWaiting } from "./waiting.js";
 import { timingSummary } from "./timing.js";
 import { listReports, deliveryNote } from "./report.js";
+import { reachNames } from "./channels.js";
 import { fromLast24Hours, describe, isScript, blockedReason, isBackground } from "./summarize.js";
 
 // Reads a file with one record per line, skipping damaged lines.
@@ -138,7 +139,7 @@ export function gatherDashboard() {
   const pacificToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const usage = usageFile.day === pacificToday ? usageFile.providers || {} : {};
   const blockedToday = today.filter((a) => a.ok === false && blockedReason(a));
-  const channels = (SETTINGS.channels || []).map((c) => (c === "telegram" ? "Telegram" : c));
+  const channels = reachNames(SETTINGS);
 
   const actionRows = actions.slice(-40).map((a) => ({
     time: a.time,

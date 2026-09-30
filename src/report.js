@@ -4,6 +4,7 @@ import { DATA_DIR, LOG_FILE, APPROVALS_FILE } from "./config.js";
 import { readActions } from "./logger.js";
 import { fromLast24Hours, buildSummary } from "./summarize.js";
 import { notify } from "./notify.js";
+import { appName } from "./channels.js";
 
 // Every report Assistance sends is also saved here, so you can read it again on the dashboard.
 const REPORTS_DIR = path.join(DATA_DIR, "reports");
@@ -72,7 +73,7 @@ export async function sendReport(trigger = "scheduled") {
 export function deliveryNote(report) {
   const sent = report.delivered || [];
   if (sent.length === 0) return "Couldn't be delivered, but a copy is saved here";
-  const names = sent.map((c) => (c === "telegram" ? "Telegram" : c));
+  const names = [...new Set(sent.map(appName))];
   return `Sent to ${names.join(" and ")}`;
 }
 

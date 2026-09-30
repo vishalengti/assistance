@@ -10,8 +10,11 @@ import JSON5 from "json5";
 export const DEFAULTS = {
   // "relaxed", "balanced", or "strict": how easily you get alerts
   mode: "balanced",
-  // Where alerts, approval requests, and daily reports go: telegram, email, or both
+  // Assistance's own direct connections: its Telegram bot and email (set up in .env)
   channels: ["telegram", "email"],
+  // Chat apps connected to your OpenClaw that also get alerts and reports,
+  // like [{ "channel": "whatsapp", "target": "+919876543210", "on": true }]
+  apps: [],
   // "high", "medium", or "off": which actions must wait for your approval
   askLevel: "high",
   // Minutes your agent waits for your answer. No answer means no.
@@ -36,6 +39,7 @@ export function applyConfig(config) {
   if (typeof next.channels === "string") {
     next.channels = next.channels.split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
   }
+  if (!Array.isArray(next.apps)) next.apps = [];
   Object.assign(SETTINGS, next);
 }
 
