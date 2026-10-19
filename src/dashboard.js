@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { DATA_DIR, PAUSE_FILE } from "./config.js";
 import { keyMatches, dashboardKey } from "./dashboard-key.js";
 import { gatherDashboard } from "./dashboard-data.js";
@@ -8,7 +9,8 @@ import { loadTrusted, untrust } from "./approvals.js";
 import { sendReport, readReport, listReports } from "./report.js";
 import { renderReport } from "./report-page.js";
 import { SETTINGS, applyConfig, refreshFromFile } from "./settings.js";
-import { renderSettings } from "./settings-page.js";
+import { renderSettings, renderDeleted } from "./settings-page.js";
+import { notify } from "./notify.js";
 import { fontFile } from "./fonts.js";
 import { APPS, checkTarget, connectedApps, sendViaApp, reachNames } from "./channels.js";
 
@@ -113,9 +115,15 @@ function appsFromForm(form) {
   return apps;
 }
 
+// The last 4 characters of an address, so alerts are useful without showing the whole number.
+const tail = (target) => `ending ${String(target).slice(-4)}`;
+
 // How a setting reads in the alert about a change.
 function describeSetting(name, value) {
-  if (name === "apps") return reachNames({ apps: value }).join(", ") || "none";
+  if (name === "apps") {
+    const list = (value || []).map((a) => `${APPS[a.channel]?.name || a.channel} (${tail(a.target)}${a.on === false ? ", off" : ""})`);
+    return list.join(", ") || "none";
+  }
   if (name === "channels") return value.join(", ") || "none";
   return String(value);
 }
@@ -313,7 +321,80 @@ export async function handleDashboard(req, res) {
     return true;
   }
 
-  // 7. Pressing a button.
+  // 7. "Remove" next to a chat app on the Settings page: deletes that saved address completely.
+  if (url.pathname === BASE + "/remove-app") {
+    if (req.method !== "POST" || req.headers["sec-fetch-site"] !== "same-origin") {
+      text(res, 403, "Addresses can only be removed from the Settings page.");
+      return true;
+    }
+    await readForm(req);
+    const id = url.searchParams.get("app");
+    const removed = (SETTINGS.apps || []).find((a) => a.channel === id);
+    const remaining = (SETTINGS.apps || []).filter((a) => a.channel !== id);
+    let notice;
+    if (!removed) {
+      notice = { ok: false, text: "There was no saved address for that app." };
+    } else if ((SETTINGS.channels || []).length === 0 && !remaining.some((a) => a.on !== false)) {
+      notice = { ok: false, text: "This is the only place Assistance can reach you. Switch another one on and save first, then remove this one." };
+    } else {
+      try {
+        await saveSettings({ mode: SETTINGS.mode, askLevel: SETTINGS.askLevel, channels: SETTINGS.channels || [], apps: remaining, approvalTimeoutMinutes: Number(SETTINGS.approvalTimeoutMinutes) });
+        notice = { ok: true, text: `Removed your ${APPS[id]?.name || id} address. Assistance won't send there anymore.` };
+      } catch (err) {
+        console.error("[assistance] could not remove an address:", err?.message);
+        notice = { ok: false, text: "That address couldn't be removed, so nothing changed." };
+      }
+    }
+    send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey(), { connected: await connectedApps(), notice }));
+    return true;
+  }
+
+  // 8. "Delete all my data" on the Settings page: erases everything Assistance stored on this computer.
+  if (url.pathname === BASE + "/delete-everything") {
+    if (req.method !== "POST" || req.headers["sec-fetch-site"] !== "same-origin") {
+      text(res, 403, "Data can only be deleted from the Settings page.");
+      return true;
+    }
+    const form = await readForm(req);
+    if (String(form.get("confirm") || "").trim() !== "DELETE") {
+      send(res, 200, "text/html; charset=utf-8", renderSettings(SETTINGS, dashboardKey(), { connected: await connectedApps(), notice: { ok: false, text: "Nothing was deleted. To delete all your data, type DELETE in capital letters in the box at the bottom." } }));
+      return true;
+    }
+    // A last notice to the places switched on now, before their addresses are erased.
+    try {
+      await notify("Assistance: all data deleted", "All Assistance data on this computer was just deleted from the dashboard, and its settings were reset. If this wasn't you, check your computer.");
+    } catch (err) {
+      console.error("[assistance] could not send the deletion notice:", err?.message);
+    }
+    try {
+      // Settings back to the defaults, in OpenClaw's config.
+      if (saveOpenClawConfig) {
+        await saveOpenClawConfig({
+          afterWrite: { mode: "none", reason: "Assistance rereads its settings from the config file itself" },
+          mutate(draft) {
+            draft.plugins ??= {};
+            draft.plugins.entries ??= {};
+            draft.plugins.entries.assistance ??= {};
+            draft.plugins.entries.assistance.config = {};
+          },
+        });
+      }
+      applyConfig({});
+      // Every file Assistance keeps, except the pause switch: deleting data never un-pauses your agent.
+      for (const name of fs.existsSync(DATA_DIR) ? fs.readdirSync(DATA_DIR) : []) {
+        if (name === path.basename(PAUSE_FILE)) continue;
+        fs.rmSync(path.join(DATA_DIR, name), { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.error("[assistance] could not delete everything:", err?.message);
+      text(res, 500, "Some data couldn't be deleted. Check the Gateway log, then try again.");
+      return true;
+    }
+    send(res, 200, "text/html; charset=utf-8", renderDeleted());
+    return true;
+  }
+
+  // 9. Pressing a button.
   const name = url.pathname.slice(BASE.length + 1);
   const button = Object.hasOwn(BUTTONS, name) ? BUTTONS[name] : null;
   if (!button) {

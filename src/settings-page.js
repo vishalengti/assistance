@@ -1,5 +1,5 @@
-import { esc, pageShell } from "./dashboard-page.js";
-import { APPS, appsInOrder } from "./channels.js";
+import { esc, pageShell, CSS } from "./dashboard-page.js";
+import { APPS, appsInOrder, suggestedTarget } from "./channels.js";
 
 const MODES = [
   ["relaxed", "Relaxed", "Only the most serious events, like deleting files or moving money."],
@@ -71,6 +71,8 @@ const EXTRA_CSS = `
 .app .addr input:focus-visible{outline:2px solid #1F5FA8;outline-offset:2px;border-color:#1F5FA8}
 .test{height:38px;padding:0 14px;border-radius:19px;border:1px solid #D3D8DE;background:#fff;color:#16191D;font-size:13px;font-weight:600;white-space:nowrap}
 .test:hover{border-color:#16191D}
+.remove-app{color:#B23519;border-color:#E3B3A6}.remove-app:hover{border-color:#B23519}
+.gone{font-style:normal;font-size:11.5px;font-weight:600;color:#9A6200;background:#FFF3DC;padding:2px 8px;border-radius:10px;margin-left:6px}
 .switch{position:relative;display:flex;align-items:center;cursor:pointer}
 .switch input{position:absolute;opacity:0;pointer-events:none}
 .switch:has(input:checked) .track{background:#16191D}
@@ -78,6 +80,13 @@ const EXTRA_CSS = `
 .switch:has(input:focus-visible) .track{outline:2px solid #1F5FA8;outline-offset:3px}
 .off-list{margin:0;font-size:12.5px;line-height:1.6;color:#6B7280}
 .off-list code{font-family:'Cascadia Code',Consolas,ui-monospace,monospace;font-size:11.5px;background:#F1F3F5;padding:1px 6px;border-radius:6px;color:#3A4049}
+.danger-zone{border:1px solid #F0C9BE;box-shadow:none;background:#FFFBFA;max-width:820px}
+.danger-zone h2{color:#8A2A14}
+.danger-zone ul{margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#5A6270}
+.erase{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.erase input{font:inherit;font-size:14px;width:180px;height:40px;padding:0 12px;border:1px solid #E3B3A6;border-radius:10px;background:#fff;color:#16191D}
+.erase input:focus-visible{outline:2px solid #B23519;outline-offset:2px}
+.erase button{height:40px;padding:0 18px;border-radius:20px;border:0;background:#B23519;color:#fff;font-size:14px;font-weight:600}
 @media(max-width:760px){.opts{grid-template-columns:minmax(0,1fr)}}`;
 
 function option(name, [value, title, note], checked, danger) {
@@ -90,15 +99,19 @@ export function renderSettings(s, key, { connected = new Set(), notice = null } 
   const channels = s.channels || [];
   const saved = Object.fromEntries((s.apps || []).map((a) => [a.channel, a]));
   const { order, notYet } = appsInOrder();
-  const ready = order.filter((id) => connected.has(id));
-  const waiting = order.filter((id) => !connected.has(id));
+  // Apps connected in OpenClaw, plus any you saved before, even if they've since been disconnected,
+  // so a saved address can always be changed or removed.
+  const ready = order.filter((id) => connected.has(id) || saved[id]);
+  const waiting = order.filter((id) => !connected.has(id) && !saved[id]);
   const appRows = ready.map((id) => {
     const app = APPS[id];
     const mine = saved[id] || {};
+    const suggested = mine.target ? "" : suggestedTarget(id);
+    const value = mine.target || suggested;
     return `<div class="app">
-<span class="who"><b>${esc(app.name)}</b><small>${esc(app.help)}</small></span>
+<span class="who"><b>${esc(app.name)}${connected.has(id) ? "" : ' <em class="gone">Not connected in OpenClaw right now</em>'}</b><small>${esc(app.help)}${suggested ? ". Filled in from your OpenClaw settings" : ""}</small></span>
 <label class="switch" aria-label="Send to ${esc(app.name)}"><input type="checkbox" name="app_${id}_on" value="yes"${mine.on !== false && mine.target ? " checked" : ""}><i class="track" aria-hidden="true"></i></label>
-<span class="addr"><input type="text" name="app_${id}_to" value="${esc(mine.target || "")}" placeholder="${esc(app.example)}" autocomplete="off" aria-label="Your ${esc(app.name)} address"><button class="test" type="submit" formaction="/plugins/assistance/test-app?key=${k}&amp;app=${id}">Send test</button></span>
+<span class="addr"><input type="text" name="app_${id}_to" value="${esc(value)}" placeholder="${esc(app.example)}" autocomplete="off" aria-label="Your ${esc(app.name)} address"><button class="test" type="submit" formaction="/plugins/assistance/test-app?key=${k}&amp;app=${id}">Send test</button>${mine.target ? `<button class="test remove-app" type="submit" formaction="/plugins/assistance/remove-app?key=${k}&amp;app=${id}" formnovalidate>Remove</button>` : ""}</span>
 </div>`;
   }).join("");
   const reach = `${ready.length ? `<div class="group">Your OpenClaw chat apps</div><div>${appRows}</div>` : `<p class="off-list">No chat apps are connected to your OpenClaw yet. Connect one, then come back: <code>openclaw channels login --channel whatsapp</code> or <code>openclaw channels add</code></p>`}
@@ -126,7 +139,7 @@ ${notice ? `<div class="notice ${notice.ok ? "ok" : "bad"}" role="status">${esc(
 </section>
 
 <section class="set" id="reach" aria-labelledby="reach-title">
-<div class="set-head"><h2 id="reach-title">Where to reach you</h2><p>Alerts, permission requests, and reports go to every place switched on here. Keep at least one on.</p></div>
+<div class="set-head"><h2 id="reach-title">Where to reach you</h2><p>Alerts, permission requests, and reports go to every place switched on here. To change an address, type the new one and press Save. Keep at least one on.</p></div>
 ${reach}
 </section>
 
@@ -140,6 +153,34 @@ ${reach}
 <button class="save" type="submit">Save settings</button>
 </div>
 <p class="terminal">You can also change settings from a terminal: <code>openclaw config set plugins.entries.assistance.config.&lt;name&gt; &lt;value&gt;</code></p>
-</form>`;
+</form>
+
+<section class="set danger-zone" aria-labelledby="erase-title">
+<div class="set-head"><h2 id="erase-title">Delete all my data</h2><p>Erases everything Assistance has stored on this computer, and starts fresh like a new install. This can't be undone.</p></div>
+<ul>
+<li>Your saved numbers and user IDs, and your settings</li>
+<li>The action log, alerts, decisions, and always-allowed actions</li>
+<li>Saved daily reports, and this dashboard's private link</li>
+</ul>
+<p class="soon">Your OpenClaw chat apps stay connected, and a paused agent stays paused. Before anything is deleted, a final notice goes to the places you have switched on now.</p>
+<form method="post" action="/plugins/assistance/delete-everything?key=${k}" class="erase">
+<input type="text" name="confirm" placeholder="Type DELETE" autocomplete="off" aria-label="Type DELETE to confirm">
+<button type="submit">Delete all my data</button>
+</form>
+</section>`;
   return pageShell({ key, active: "settings", title: "Assistance settings", body, css: EXTRA_CSS });
+}
+
+// Shown once everything is deleted. The old private link no longer works, so there's no sidebar.
+export function renderDeleted() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Assistance data deleted</title><style>${CSS}
+.done{max-width:620px;margin:12vh auto 0;background:#fff;border-radius:20px;padding:32px 36px;box-shadow:0 1px 2px rgba(22,25,29,.05);display:flex;flex-direction:column;gap:14px}
+.done h1{font-size:36px}.done p{margin:0;font-size:15px;line-height:1.6;color:#3A4049}
+.done code{font-family:'Cascadia Code',Consolas,ui-monospace,monospace;font-size:13.5px;background:#F1F3F5;padding:2px 8px;border-radius:6px}</style></head>
+<body><div class="done">
+<h1>All your Assistance data is deleted</h1>
+<p>Everything Assistance stored on this computer is gone, and its settings are back to the defaults. Assistance keeps watching your agent and starts a fresh log from now.</p>
+<p>This page's private link no longer works. To open a new dashboard, run: <code>node scripts/dashboard-link.js</code></p>
+</div></body></html>`;
 }

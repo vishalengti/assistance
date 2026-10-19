@@ -8,7 +8,7 @@ import JSON5 from "json5";
 // Assistance sends through the apps each person has already connected to their own OpenClaw.
 export const APPS = {
   whatsapp: { name: "WhatsApp", example: "+919876543210", help: "Your number with country code", pattern: /^\+\d{7,15}$/ },
-  telegram: { name: "Telegram", example: "123456789", help: "Your Telegram chat ID", pattern: /^(-?\d{5,20}|@\w{4,32})$/ },
+  telegram: { name: "Telegram", example: "123456789", help: "Your Telegram user ID, a number. Message @userinfobot in Telegram to see yours", pattern: /^(-?\d{5,20}|@\w{4,32})$/ },
   signal: { name: "Signal", example: "+919876543210", help: "Your number with country code", pattern: /^\+\d{7,15}$/ },
   imessage: { name: "iMessage", example: "you@icloud.com", help: "Your phone number or Apple ID email", pattern: /^[^\s]{3,120}$/ },
   discord: { name: "Discord", example: "user:123456789012345678", help: "user: followed by your Discord user ID", pattern: /^(user|channel):\d{5,25}$/ },
@@ -113,6 +113,25 @@ function appsInConfig() {
   } catch {
     return [];
   }
+}
+
+// The address OpenClaw already knows for you on an app, from the allowlist you set up there,
+// so you don't have to look it up. Only offered if it looks like a real address for that app.
+export function suggestedTarget(channel) {
+  try {
+    const config = JSON5.parse(fs.readFileSync(path.join(os.homedir(), ".openclaw", "openclaw.json"), "utf8"));
+    const app = config?.channels?.[channel] || {};
+    const lists = [app.allowFrom, ...Object.values(app.accounts || {}).map((account) => account?.allowFrom)];
+    for (const list of lists) {
+      for (const entry of Array.isArray(list) ? list : []) {
+        const value = String(entry).trim();
+        if (value && value !== "*" && !checkTarget(channel, value)) return value;
+      }
+    }
+  } catch {
+    // no config, or nothing usable in it
+  }
+  return "";
 }
 
 // OpenClaw's own list of connected apps. Its command can take a few seconds to start,
